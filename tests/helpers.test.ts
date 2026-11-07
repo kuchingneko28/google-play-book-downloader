@@ -4,20 +4,39 @@ import {
   formatBytes,
   escapeRegex,
   unescapeHtml,
+  extractJsonArray,
+  slugifyId,
 } from "../src/utils/text";
 import { concurrentMap } from "../src/utils/async";
 
 describe("safeName", () => {
-  test("replaces special characters with underscores", () => {
-    expect(safeName("Hello World!")).toBe("Hello_World_");
+  test("replaces forbidden filesystem characters with underscores", () => {
+    expect(safeName("Hello / World : Test * ? < > |")).toBe("Hello_World_Test");
   });
 
   test("preserves alphanumeric, underscore, hyphen, and dot", () => {
     expect(safeName("test_file-1.0")).toBe("test_file-1.0");
   });
 
-  test("trims whitespace", () => {
-    expect(safeName("  foo  ")).toBe("foo");
+  test("preserves non-ASCII Unicode characters (Japanese, Chinese, Accents)", () => {
+    expect(safeName("転生したらスライムだった件 01")).toBe(
+      "転生したらスライムだった件_01",
+    );
+    expect(safeName("三体 / 3-Body Problem")).toBe("三体_3-Body_Problem");
+    expect(safeName("Война и мир (Том 1)")).toBe("Война_и_мир_(Том_1)");
+    expect(safeName("Café & Crème")).toBe("Café_&_Crème");
+  });
+
+  test("collapses multiple consecutive underscores and trims edges", () => {
+    expect(safeName("___foo___bar___")).toBe("foo_bar");
+    expect(safeName("  ...leading.and.trailing...  ")).toBe(
+      "leading.and.trailing",
+    );
+  });
+
+  test("returns Untitled for empty or only-invalid string", () => {
+    expect(safeName("")).toBe("Untitled");
+    expect(safeName("   ???///:::   ")).toBe("Untitled");
   });
 });
 
@@ -57,18 +76,46 @@ describe("unescapeHtml", () => {
     expect(unescapeHtml("&#65;&#66;&#67;")).toBe("ABC");
   });
 
+  test("decodes named HTML entities", () => {
+    expect(unescapeHtml("&lt;p&gt;Hello &amp; World&lt;/p&gt;")).toBe(
+      "<p>Hello & World</p>",
+    );
+  });
+
   test("passes through regular text", () => {
     expect(unescapeHtml("Hello World")).toBe("Hello World");
   });
+});
 
-  test("handles mixed content", () => {
-    expect(unescapeHtml("&#60;p&#62;text&#60;/p&#62;")).toBe("<p>text</p>");
+describe("extractJsonArray", () => {
+  test("extracts nested JSON arrays", () => {
+    const source = `window.INIT = {"toc_entry": [{"label":"One","depth":0,"nested":{"x":[1,2]}},{"label":"Two]]"}], "other": true};`;
+    expect(extractJsonArray(source, '"toc_entry"')).toEqual([
+      { label: "One", depth: 0, nested: { x: [1, 2] } },
+      { label: "Two]]" },
+    ]);
+  });
+
+  test("returns null when the marker is missing", () => {
+    expect(extractJsonArray("nothing here", '"toc_entry"')).toBeNull();
+  });
+});
+
+describe("slugifyId", () => {
+  test("creates ASCII-safe ids", () => {
+    expect(slugifyId("Chapter 1: 開始", "fallback")).toBe("chapter-1");
+    expect(slugifyId("", "chapter-0001")).toBe("chapter-0001");
+    expect(slugifyId("123", "fallback")).toBe("c-123");
   });
 });
 
 describe("concurrentMap", () => {
   test("processes all items and preserves order", async () => {
-    const result = await concurrentMap([10, 20, 30], 2, async (value) => value * 2);
+    const result = await concurrentMap(
+      [10, 20, 30],
+      2,
+      async (value) => value * 2,
+    );
     expect(result).toEqual([20, 40, 60]);
   });
 
@@ -101,7 +148,7 @@ describe("concurrentMap", () => {
         if (value === 2) throw new Error("oops");
         return value * 10;
       },
-      (err) => {
+      () => {
         // Handle error
       },
     );

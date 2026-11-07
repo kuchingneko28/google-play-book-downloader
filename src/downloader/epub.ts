@@ -1,396 +1,489 @@
 import fs from "fs";
 import path from "path";
 import { BaseDownloader, DownloaderOptions } from "./base";
-import { decryptSegment, decryptPage } from "../utils/crypto";
-import { buildEpub, Chapter, Cover, EpubImage } from "../utils/epub-builder";
-import { logger, withSpinner } from "../utils/logger";
-import { GoogleBookSegment } from "../types";
-import { safeName, escapeRegex } from "../utils/text";
-import { delay, fetchWithRetry, concurrentMap } from "../utils/async";
+import { BookContext } from "../book";
+import { decryptPage, decryptSegment } from "../utils/crypto";
+import {
+  buildEpub,
+  EpubBookMetadata,
+  EpubChapter,
+  EpubCover,
+  EpubImage,
+  escapeXml,
+} from "../epub/builder";
+import { logger } from "../utils/logger";
+import { GoogleBookSegment, GoogleBookSegmentManifest } from "../types";
+import { formatBytes, slugifyId, unescapeHtml } from "../utils/text";
+import { concurrentMap, delay } from "../utils/async";
+import {
+  DecryptionError,
+  DownloaderError,
+  FormatUnsupportedError,
+} from "../errors";
+
+const ABSOLUTE_URL_ATTR =
+  /(\b(?:src|href|xlink:href)\s*=\s*)(["'])((?:https?:)?\/\/[^"']+)\2/gi;
+
+// Segment payloads contain signed image URLs. Their signatures expire, so a
+// cached segment must be fetched again after this window.
+const SEGMENT_CACHE_TTL_MS = 10 * 60 * 1000;
+
+interface SegmentJob {
+  id: string;
+  segment: GoogleBookSegmentManifest;
+}
 
 export class EpubDownloader extends BaseDownloader {
-  private epubImages: EpubImage[] = [];
+  private readonly images = new Map<string, EpubImage>();
+  private imageCounter = 0;
+  private fixedLayout = false;
 
-  constructor(bookId: string, options: DownloaderOptions) {
-    super(bookId, options);
+  constructor(book: BookContext, options: DownloaderOptions) {
+    super(book, options, "epub");
   }
 
-  /**
-   * Processes the XHTML segment to find external resources (like images),
-   * downloads them, and stores them in memory.
-   */
-  async processAndDownloadImages(html: string, segmentLabel: string): Promise<string> {
-    const urlRegex = /(?:src|href|xlink:href)=["'](https?:\/\/[^"']+)["']/gi;
-    let match;
-    const urls = new Set<string>();
+  protected logBookInfo(): void {
+    super.logBookInfo();
+    logger.info(
+      `EPUB · ${this.book.segments.length} segments · ${this.metadata.preview}`,
+    );
+  }
 
-    while ((match = urlRegex.exec(html)) !== null) {
-      urls.add(match[1]);
-    }
-
-    let resultHtml = html;
-    let imageCounter = 1;
-    const urlToFilename = new Map<string, string>();
-
-    // Sort URLs by length descending to avoid substring collisions during replacement
-    const sortedUrls = [...urls].sort((a, b) => b.length - a.length);
-
-    for (const url of sortedUrls) {
-      try {
-        logger.debug(`Downloading inline image: ${url}`);
-
-        // Fix XML-escaped ampersands inside URL query parameters (e.g. &amp; -> &)
-        const cleanUrl = url.replace(/&amp;/g, "&");
-        const response = await fetchWithRetry(cleanUrl, { headers: this.headers });
-        if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`);
-        }
-
-        const contentType = response.headers.get("content-type") || "image/jpeg";
-        
-        // Determine file extension
-        let ext = "jpg";
-        if (contentType.includes("png")) ext = "png";
-        else if (contentType.includes("webp")) ext = "webp";
-        else if (contentType.includes("gif")) ext = "gif";
-        else if (contentType.includes("svg")) ext = "svg";
-
-        const filename = `images/${segmentLabel}_${imageCounter}.${ext}`;
-        imageCounter++;
-
-        const arrayBuffer = await response.arrayBuffer();
-        const buffer = Buffer.from(arrayBuffer);
-
-        // Store image data in memory
-        this.epubImages.push({
-          filename,
-          data: buffer,
-          mimeType: contentType,
-        });
-
-        urlToFilename.set(url, filename);
-
-        logger.debug(`Saved image inside EPUB memory under: ${filename}`);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.logWarn(`Failed to download image ${url}: ${msg}`);
-      }
-    }
-
-    // Single-pass replacement to avoid substring corruption
-    if (urlToFilename.size > 0) {
-      const urlPatterns = [...urlToFilename.keys()]
-        .map((url) => escapeRegex(url))
-        .join("|");
-      resultHtml = resultHtml.replace(
-        new RegExp(`(["'])(${urlPatterns})\\1`, "g"),
-        (_, quote, url) => quote + urlToFilename.get(url) + quote,
+  protected async download(): Promise<void> {
+    const allSegments = this.book.segments;
+    if (allSegments.length === 0) {
+      throw new FormatUnsupportedError(
+        "epub",
+        "reflowable text segments are not available in this volume",
       );
     }
 
-    return resultHtml;
+    if (this.metadata.preview !== "full") {
+      logger.warn(
+        `Book is in preview mode ('${this.metadata.preview}'). ` +
+          "Only the available segments will be downloaded.",
+      );
+    }
+
+    this.warnAboutMissingLinks(
+      "segment",
+      allSegments.length,
+      allSegments
+        .filter((segment) => !segment.link)
+        .map((segment) => segment.label),
+    );
+
+    // `cover.xhtml` and `nav.xhtml` are generated by the EPUB builder.
+    const usedIds = new Set<string>(["cover", "nav"]);
+    const jobs: SegmentJob[] = allSegments
+      .filter(
+        (segment): segment is GoogleBookSegmentManifest & { link: string } =>
+          Boolean(segment.link),
+      )
+      .map((segment, index) => ({
+        id: createChapterId(segment.label, index, usedIds),
+        segment,
+      }));
+
+    if (jobs.length === 0) {
+      throw new DownloaderError(
+        "No accessible text segments with download links were found. " +
+          "Check that you own this book and that your cookies are valid.",
+      );
+    }
+
+    logger.step(`Downloading and decrypting ${jobs.length} text segments...`);
+
+    const coverPromise = this.downloadCover();
+    const concurrency = Math.max(1, this.options.concurrency);
+    let completed = 0;
+
+    const results = await concurrentMap(jobs, concurrency, async (job) => {
+      const chapter = await this.processSegment(job, this.book.key);
+
+      completed++;
+      logger.progress(completed, jobs.length, job.segment.label);
+
+      if (
+        concurrency === 1 &&
+        this.options.pace > 0 &&
+        completed < jobs.length
+      ) {
+        await delay(this.options.pace);
+      }
+
+      return chapter;
+    });
+
+    logger.clearProgress();
+
+    const chapters = results.filter(
+      (chapter): chapter is EpubChapter => chapter !== null,
+    );
+    if (chapters.length === 0) {
+      throw new DownloaderError(
+        "None of the text segments could be downloaded or decrypted.",
+      );
+    }
+
+    const cover = await coverPromise;
+    logger.debug(
+      `Prepared ${chapters.length} segments and ${this.images.size} images`,
+    );
+    logger.step("Assembling EPUB archive...");
+
+    const epubMetadata: EpubBookMetadata = {
+      title: this.metadata.title,
+      authors: this.metadata.authors,
+      publisher: this.metadata.publisher,
+      publishedAt: this.metadata.publishedAt,
+      language: this.metadata.language,
+      volumeId: this.book.bookId,
+      direction: this.book.manifest.is_right_to_left ? "rtl" : "ltr",
+      layout: this.fixedLayout ? "pre-paginated" : "reflowable",
+    };
+
+    await buildEpub(this.outputPath, epubMetadata, chapters, cover, [
+      ...this.images.values(),
+    ]);
   }
 
-  /**
-   * Ensures the XHTML has a link to its stylesheet.
-   */
-  linkStylesheet(xhtml: string, label: string): string {
-    const linkTag = `<link rel="stylesheet" type="text/css" href="${label}.css" />`;
-    if (xhtml.includes("</head>")) {
-      return xhtml.replace("</head>", `${linkTag}\n</head>`);
-    } else if (xhtml.includes("<head>")) {
-      return xhtml.replace("<head>", `<head>\n${linkTag}`);
-    } else {
-      const htmlMatch = xhtml.match(/<html[^>]*>/i);
-      if (htmlMatch) {
-        return xhtml.replace(htmlMatch[0], `${htmlMatch[0]}\n<head>${linkTag}</head>`);
+  private async processSegment(
+    job: SegmentJob,
+    key: Buffer,
+  ): Promise<EpubChapter | null> {
+    const { id, segment } = job;
+    const displayTitle = cleanTitle(segment.title, segment.label);
+    const cachePath = path.join(this.bookTempDir, `segment-${id}.json`);
+
+    try {
+      let decrypted = this.readCachedSegment(cachePath);
+      const fromCache = decrypted !== null;
+      let source = fromCache ? "cached" : "fresh";
+
+      if (decrypted === null) {
+        decrypted = await this.fetchSegmentText(segment, key);
+        fs.writeFileSync(cachePath, decrypted, "utf-8");
       }
-      return `<head>${linkTag}</head>\n${xhtml}`;
+
+      let parsed: GoogleBookSegment;
+      try {
+        parsed = this.parseSegment(decrypted, segment.label);
+      } catch (error) {
+        if (!fromCache) throw error;
+
+        logger.debug(
+          `Cached segment ${segment.label} is invalid; fetching it again`,
+        );
+        decrypted = await this.fetchSegmentText(segment, key);
+        fs.writeFileSync(cachePath, decrypted, "utf-8");
+        parsed = this.parseSegment(decrypted, segment.label);
+        source = "refreshed";
+      }
+
+      logger.debug(
+        `Segment ${segment.label}: ${source}, ${parsed.page?.length ?? 0} pages`,
+      );
+
+      let html = parsed.content ?? "";
+      const css = sanitizeCss(parsed.style ?? "");
+
+      if (parsed.page && parsed.page.length > 0) {
+        this.fixedLayout = true;
+        html = await this.embedPageImages(html, parsed, key, id);
+      }
+
+      html = await this.localizeImages(html);
+
+      const xhtml = ensureXhtmlDocument(
+        html,
+        displayTitle,
+        `${id}.css`,
+        this.metadata.language,
+      );
+
+      return { id, title: displayTitle, xhtml, css };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.error(
+        `Failed to download/decrypt segment ${segment.label}: ${message}`,
+      );
+      return null;
+    }
+  }
+
+  private readCachedSegment(cachePath: string): string | null {
+    try {
+      const stat = fs.statSync(cachePath);
+      if (stat.size === 0) return null;
+
+      if (Date.now() - stat.mtimeMs >= SEGMENT_CACHE_TTL_MS) {
+        logger.debug(`Segment cache expired: ${path.basename(cachePath)}`);
+        return null;
+      }
+
+      return fs.readFileSync(cachePath, "utf-8");
+    } catch {
+      return null;
+    }
+  }
+
+  private async fetchSegmentText(
+    segment: GoogleBookSegmentManifest,
+    key: Buffer,
+  ): Promise<string> {
+    const payload = await this.book.client.fetchSegment(segment.link!);
+    try {
+      return decryptSegment(Buffer.from(payload, "base64"), key);
+    } catch {
+      throw new DecryptionError(
+        `Failed to decrypt segment ${segment.label}. Check your cookies.`,
+      );
+    }
+  }
+
+  private parseSegment(decrypted: string, label: string): GoogleBookSegment {
+    try {
+      return JSON.parse(decrypted) as GoogleBookSegment;
+    } catch {
+      throw new DecryptionError(
+        `Failed to parse segment ${label}. ` +
+          "The decryption key or cookies may be invalid.",
+      );
     }
   }
 
   /**
-   * Downloads the book cover image from Google's content server.
+   * Fixed-layout pages are rendered as absolute-positioned images behind the
+   * text layer, matching the reader's own presentation.
    */
-  async downloadCover(): Promise<Cover | undefined> {
-    try {
-      const coverUrl = `https://books.google.com/books/content?id=${this.bookId}&printsec=frontcover&img=1&zoom=3`;
-      logger.info("Downloading book cover image...");
-      const response = await fetchWithRetry(coverUrl, { headers: this.headers });
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+  private async embedPageImages(
+    html: string,
+    segment: GoogleBookSegment,
+    key: Buffer,
+    chapterId: string,
+  ): Promise<string> {
+    const imageTags: string[] = [];
+
+    for (const [index, page] of (segment.page ?? []).entries()) {
+      if (!page.src) continue;
+
+      try {
+        const href = await this.storePageImage(
+          `${chapterId}:${page.pid}:${index}`,
+          page.pid,
+          page.src,
+          key,
+        );
+        imageTags.push(
+          `<img src="${escapeXml(
+            href,
+          )}" class="gb-page-image" alt="" style="position:absolute;left:0;top:0;width:100%;height:100%;z-index:-1;"/>`,
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        logger.warn(`Failed to embed page ${page.pid}: ${message}`);
+      }
+    }
+
+    if (imageTags.length === 0) return html;
+
+    const insertion = imageTags.join("\n");
+    const segmentMatch = html.match(
+      /<div[^>]*class="[^"]*gb-segment[^"]*"[^>]*>/i,
+    );
+
+    if (segmentMatch) {
+      const index = html.indexOf(segmentMatch[0]) + segmentMatch[0].length;
+      return `${html.slice(0, index)}\n${insertion}${html.slice(index)}`;
+    }
+
+    return `${insertion}\n${html}`;
+  }
+
+  private async storePageImage(
+    cacheKey: string,
+    pid: string,
+    src: string,
+    key: Buffer,
+  ): Promise<string> {
+    const cached = this.images.get(cacheKey);
+    if (cached) {
+      logger.debug(`Page ${pid}: reused`);
+      return cached.href;
+    }
+
+    const { buffer, mimeType } = await this.book.client.fetchPageImage(src);
+    const decoded = decryptPage(buffer, key);
+    const mediaType = cleanMediaType(mimeType);
+    const extension = this.book.client.getResourceExtension(mediaType);
+    const href = `images/page-${slugifyId(pid, `page-${++this.imageCounter}`)}.${extension}`;
+
+    logger.debug(`Page ${pid}: ${formatBytes(decoded.length)} (${mediaType})`);
+    this.images.set(cacheKey, { href, data: decoded, mediaType });
+    return href;
+  }
+
+  /**
+   * Downloads every absolute image/resource URL referenced by a segment and
+   * rewrites it to a local path inside the EPUB.
+   */
+  private async localizeImages(html: string): Promise<string> {
+    const urls = new Set<string>();
+    for (const match of html.matchAll(ABSOLUTE_URL_ATTR)) {
+      urls.add(match[3]);
+    }
+
+    if (urls.size === 0) return html;
+
+    const replacements = new Map<string, string>();
+
+    for (const url of [...urls].sort((a, b) => b.length - a.length)) {
+      const cached = this.images.get(url);
+      if (cached) {
+        replacements.set(url, cached.href);
+        continue;
       }
 
-      const mimeType = response.headers.get("content-type") || "image/jpeg";
-      const arrayBuffer = await response.arrayBuffer();
+      try {
+        const { buffer, mimeType } = await this.book.client.fetchResource(url);
+        const mediaType = cleanMediaType(mimeType);
+        const extension = this.book.client.getResourceExtension(mediaType);
+        const href = `images/img-${++this.imageCounter}.${extension}`;
+
+        logger.debug(
+          `Inline image: ${formatBytes(buffer.length)} (${mediaType})`,
+        );
+        this.images.set(url, { href, data: buffer, mediaType });
+        replacements.set(url, href);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        logger.warn(`Could not download image ${url}: ${message}`);
+      }
+    }
+
+    if (replacements.size === 0) return html;
+
+    return html.replace(
+      ABSOLUTE_URL_ATTR,
+      (full, prefix: string, quote: string, url: string) => {
+        const replacement = replacements.get(url);
+        return replacement ? `${prefix}${quote}${replacement}${quote}` : full;
+      },
+    );
+  }
+
+  private async downloadCover(): Promise<EpubCover | undefined> {
+    try {
+      const cover = await this.book.client.fetchCover(this.book.bookId);
+      if (!cover) return undefined;
+
+      const mediaType = cleanMediaType(cover.mimeType);
+      const extension = this.book.client.getResourceExtension(mediaType);
+      logger.debug(`Cover: ${formatBytes(cover.buffer.length)} (${mediaType})`);
       return {
-        data: Buffer.from(arrayBuffer),
-        mimeType,
+        href: `cover.${extension}`,
+        data: cover.buffer,
+        mediaType,
       };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.logWarn(`Could not download book cover: ${msg}. EPUB will be built without a cover page.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.warn(`Could not download cover: ${message}`);
       return undefined;
     }
   }
+}
 
-  /**
-   * Downloads page background images for fixed-layout segments and embeds them.
-   */
-  private async embedFixedLayoutPageImages(
-    segmentHtml: string,
-    segmentObj: GoogleBookSegment,
-    aesKey: Buffer,
-    label: string
-  ): Promise<string> {
-    let resultHtml = segmentHtml;
-    if (!segmentObj.page || segmentObj.page.length === 0) {
-      return resultHtml;
-    }
+function createChapterId(
+  label: string,
+  index: number,
+  used: Set<string>,
+): string {
+  const base = slugifyId(
+    label,
+    `chapter-${String(index + 1).padStart(4, "0")}`,
+  );
+  let id = base;
+  let suffix = 2;
 
-    for (const page of segmentObj.page) {
-      if (page.src) {
-        try {
-          logger.debug(`Downloading segment page image: ${page.pid}`);
-          const pageUrl = new URL(page.src);
-          pageUrl.searchParams.set("w", "10000");
-          pageUrl.searchParams.set("h", "10000");
-          pageUrl.searchParams.set("zoom", "3");
-          pageUrl.searchParams.set("enc_all", "1");
-          pageUrl.searchParams.set("img", "1");
-
-          const response = await fetchWithRetry(pageUrl.toString(), { headers: this.headers });
-          if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-          }
-          const contentType = response.headers.get("content-type") || "image/jpeg";
-          const ext = contentType.includes("png") ? "png" : "jpeg";
-          const filename = `images/${page.pid}.${ext}`;
-
-          const arrayBuffer = await response.arrayBuffer();
-          const decryptedImage = decryptPage(Buffer.from(arrayBuffer), aesKey);
-
-          this.epubImages.push({
-            filename,
-            data: decryptedImage,
-            mimeType: contentType,
-          });
-
-          // Embed the image inside the segment container div
-          const imgTag = `<img src="${filename}" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: -1;" />`;
-          const matchSegment = resultHtml.match(/<div[^>]*class="[^"]*gb-segment[^"]*"[^>]*>/i);
-          if (matchSegment) {
-            const insertIndex = resultHtml.indexOf(matchSegment[0]) + matchSegment[0].length;
-            resultHtml = resultHtml.slice(0, insertIndex) + "\n" + imgTag + resultHtml.slice(insertIndex);
-          } else {
-            resultHtml = imgTag + "\n" + resultHtml;
-          }
-        } catch (imgErr) {
-          const msg = imgErr instanceof Error ? imgErr.message : String(imgErr);
-          logger.warn(`Failed to download page image ${page.pid} for segment ${label}: ${msg}`);
-        }
-      }
-    }
-    return resultHtml;
+  while (used.has(id)) {
+    id = `${base}-${suffix++}`;
   }
 
-  /**
-   * Downloads and decrypts a single segment, processing fixed layout pages and inline images.
-   */
-  private async downloadAndProcessSegment(
-    segment: { label: string; title?: string; link?: string },
-    aesKey: Buffer,
-    i: number,
-    total: number
-  ): Promise<Chapter | null> {
-    const { label, title: chapterTitle, link } = segment;
+  used.add(id);
+  return id;
+}
 
-    if (!link) {
-      if (!logger.showDebug) process.stdout.write("\n");
-      logger.info(`[${i + 1}/${total}] Skipped segment ${label} (missing link)`);
-      return null;
-    }
+function cleanTitle(title: string | undefined, fallback: string): string {
+  const value = unescapeHtml(title?.trim() || fallback).trim();
+  return value && value !== "Untitled" ? value : fallback;
+}
 
-    // Format URL correctly
-    const segmentUrl = link.startsWith("http")
-      ? link
-      : `https://play.google.com${link}`;
+function cleanMediaType(mimeType: string): string {
+  const value = mimeType.split(";")[0].trim().toLowerCase();
+  return value.startsWith("image/") ? value : "image/jpeg";
+}
 
-    const urlObj = new URL(segmentUrl);
-    urlObj.searchParams.set("enc_all", "1");
-    urlObj.searchParams.set("hl", "en");
-
-    try {
-      logger.debug(`Downloading segment ${label} from: ${urlObj.toString()}`);
-      const response = await fetchWithRetry(urlObj.toString(), {
-        headers: this.headers,
-      });
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const text = await response.text();
-      const encBuffer = Buffer.from(text, "base64");
-      
-      let decryptedText = "";
-      try {
-        decryptedText = decryptSegment(encBuffer, aesKey);
-      } catch {
-        throw new Error(`Decryption failed (BAD_DECRYPT). This usually indicates your cookies in cookies.txt are invalid or expired.`);
-      }
-
-      let segmentObj: GoogleBookSegment;
-      try {
-        segmentObj = JSON.parse(decryptedText) as GoogleBookSegment;
-      } catch {
-        throw new Error(`Failed to parse decrypted segment JSON. This usually indicates your cookies in cookies.txt are invalid or expired (Key mismatch).`);
-      }
-      
-      let segmentHtml = segmentObj.content || "";
-      const segmentCss = segmentObj.style || "";
-
-      // If this is a fixed-layout page containing a page image definition, download and embed it.
-      segmentHtml = await this.embedFixedLayoutPageImages(segmentHtml, segmentObj, aesKey, label);
-
-      logger.debug(`Decrypted segment ${label} (${decryptedText.length} chars). Downloading inline images...`);
-
-      // Download inline images, save them inside the zip, and point xhtml links to local files
-      segmentHtml = await this.processAndDownloadImages(segmentHtml, label);
-
-      // Inject the link to stylesheet in the xhtml head
-      const finalHtml = this.linkStylesheet(segmentHtml, label);
-
-      const displayTitle = chapterTitle && chapterTitle !== "Untitled" ? ` (${chapterTitle})` : "";
-      logger.progress(i + 1, total, `Saved segment ${label}${displayTitle}`);
-
-      return {
-        label,
-        title: chapterTitle || label,
-        xhtml: finalHtml,
-        css: segmentCss,
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      logger.error(`\nFailed to download/decrypt segment ${label}: ${msg}`);
-      return null;
-    }
-  }
-
-  /**
-   * Core download runner for EPUB.
-   */
-  async run(): Promise<void> {
-    const { html, manifest } = await withSpinner("Fetching book details...", async () => {
-      const htmlText = await this.getBookHtml();
-      const manifestData = await this.getManifest();
-      return { html: htmlText, manifest: manifestData };
-    });
-    const aesKey = this.getKey(html);
-    const metadata = manifest.metadata || {};
-
-    if (!manifest.segment || manifest.segment.length === 0) {
-      throw new Error("This book does not contain reflowable text segments (EPUB format is unavailable). Try downloading as PDF.");
-    }
-
-    if (metadata.preview && metadata.preview !== "full") {
-      logger.warn(`The book metadata indicates preview mode ('${metadata.preview}'). Downloading available text segments...`);
-    }
-
-    const missingSegments = manifest.segment.filter((segment) => !segment.link);
-    if (missingSegments.length > 0) {
-      const pct = ((missingSegments.length / manifest.segment.length) * 100).toFixed(2);
-      const listStr = logger.showDebug
-        ? ` List of missing segments: [${missingSegments.map(segment => segment.label).join(", ")}].`
-        : "";
-      logger.warn(`Could not find a download link for ${missingSegments.length} text segments (${pct}% missing, total: ${manifest.segment.length}).${listStr} You might need to update your cookies.`);
-    }
-
-    const title = metadata.title || metadata.volume_title || "Untitled";
-    const safeTitle = safeName(title);
-    const epubFilename = `${safeTitle}.epub`;
-
-    this.prepareOutputDir(safeTitle);
-    const outputPath = path.join(this.bookOutputDir, epubFilename);
-
-    if (fs.existsSync(outputPath)) {
-      logger.success(`Book already exists in downloads: ${outputPath}`);
-      return;
-    }
-
-    const authors = metadata.authors || metadata.author || metadata.creator || "Unknown Author";
-    const pub_date = metadata.pub_date || metadata.pubDate || metadata.date || metadata.publication_date || new Date().getFullYear().toString();
-    const publisher = metadata.publisher || "Unknown Publisher";
-    const segments = manifest.segment;
-    const language = manifest.language || "en";
-
-    logger.step(`Processing book: ${title}`);
-    logger.info(`Authors     : ${Array.isArray(authors) ? authors.join(", ") : authors}`);
-    logger.info(`Published   : ${pub_date}`);
-    logger.info(`Segments    : ${segments.length}`);
-    logger.info(`Publisher   : ${publisher}`);
-    logger.info(`Language    : ${language}`);
-
-    // Reset images cache
-    this.epubImages = [];
-
-    // Try downloading the cover
-    const cover = await this.downloadCover();
-
-    const validSegments = segments.filter((segment) => segment.link);
-    if (validSegments.length === 0) {
-      throw new Error("No accessible text segments with download links found. Please check your account ownership and cookies.");
-    }
-
-    logger.step(`Downloading and decrypting ${validSegments.length} text segments...`);
-    const concurrency = this.options.concurrency || 1;
-
-    const chapters: Chapter[] = [];
-    let completedCount = 0;
-
-    const results = await concurrentMap(
-      validSegments,
-      concurrency,
-      async (segment, idx) => {
-        const chapter = await this.downloadAndProcessSegment(segment, aesKey, idx, validSegments.length);
-        completedCount++;
-        if (chapter) {
-          const displayTitle = chapter.title && chapter.title !== "Untitled" ? ` (${chapter.title})` : "";
-          logger.progress(completedCount, validSegments.length, `Saved segment ${chapter.label}${displayTitle}`);
-        }
-
-        if (concurrency <= 1 && this.options.pace > 0 && completedCount < validSegments.length) {
-          await delay(this.options.pace);
-        }
-
-        return chapter;
-      },
+function sanitizeCss(css: string): string {
+  return css
+    .replace(/@charset\s+[^;]+;/gi, "")
+    .replace(
+      /@import\s+(?:url\([^)]*\)|["'][^"']*["'])[^;]*;?/gi,
+      "/* @import removed for offline reading */",
     );
+}
 
-    for (const chapter of results) {
-      if (chapter) chapters.push(chapter);
+/**
+ * Ensures a segment is a complete XHTML document linked to its chapter CSS.
+ */
+function ensureXhtmlDocument(
+  html: string,
+  title: string,
+  cssHref: string,
+  language: string,
+): string {
+  const link = `<link rel="stylesheet" type="text/css" href="${escapeXml(
+    cssHref,
+  )}"/>`;
+  const charset = `<meta charset="utf-8"/>`;
+
+  if (/<html[\s>]/i.test(html)) {
+    let doc = html.replace(/<html([^>]*)>/i, (_match, attrs: string) => {
+      let next = attrs;
+      if (!/\bxmlns\s*=/i.test(next)) {
+        next += ' xmlns="http://www.w3.org/1999/xhtml"';
+      }
+      if (!/\bxml:lang\s*=/i.test(next)) {
+        next += ` xml:lang="${escapeXml(language)}"`;
+      }
+      return `<html${next}>`;
+    });
+
+    if (/<head[\s>]/i.test(doc)) {
+      doc = doc.replace(/<head([^>]*)>/i, `<head$1>${charset}`);
+      doc = doc.replace(/<\/head>/i, `${link}\n</head>`);
+    } else {
+      doc = doc.replace(
+        /<html([^>]*)>/i,
+        `<html$1><head>${charset}<title>${escapeXml(
+          title,
+        )}</title>${link}</head>`,
+      );
     }
-    logger.clearProgress();
 
-    logger.step("Assembling EPUB book archive...");
-
-    const epubMetadata = {
-      title,
-      authors: Array.isArray(authors)
-        ? authors
-        : typeof authors === "string"
-        ? authors.split(",").map((author: string) => author.trim())
-        : ["Unknown Author"],
-      publisher: publisher || "Unknown Publisher",
-      pubDate: pub_date || new Date().getFullYear().toString(),
-      language,
-      volumeId: this.bookId,
-    };
-
-    await buildEpub(outputPath, epubMetadata, chapters, cover, this.epubImages);
-
-    logger.success(`EPUB saved successfully: ${outputPath}`);
-
-    this.saveMetadata(metadata, title);
-    this.cleanup();
+    return doc;
   }
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="${escapeXml(language)}">
+  <head>
+    ${charset}
+    <title>${escapeXml(title)}</title>
+    ${link}
+  </head>
+  <body>
+${html}
+  </body>
+</html>`;
 }

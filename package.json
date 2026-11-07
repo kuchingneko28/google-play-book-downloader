@@ -1,6 +1,6 @@
 {
   "name": "google-play-book-downloader",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "main": "src/cli.ts",
   "bin": {
@@ -8,12 +8,22 @@
   },
   "scripts": {
     "start": "bun run src/cli.ts",
-    "test": "bun test"
+    "test": "bun test",
+    "check": "tsc --noEmit",
+    "build": "bun build src/index.ts --target=bun --outdir=./dist"
   },
   "engines": {
     "bun": ">=1.0.0"
   },
-  "keywords": [],
+  "keywords": [
+    "google-play-books",
+    "ebook",
+    "downloader",
+    "pdf",
+    "epub",
+    "bun",
+    "typescript"
+  ],
   "author": "",
   "license": "ISC",
   "description": "Download Google Play Books as PDF or EPUB using Bun and TypeScript",
@@ -21,7 +31,6 @@
     "@clack/prompts": "^1.7.0",
     "archiver": "^6.0.1",
     "cac": "^6.7.14",
-    "chalk": "^4.1.2",
     "pdf-lib": "^1.17.1"
   },
   "devDependencies": {

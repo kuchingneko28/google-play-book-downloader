@@ -1,8 +1,14 @@
 node_modules
 *.pdf
-*_Toc.txt
+*.epub
+*_TOC.txt
+*_metadata.json
 temp/
 downloads/
+dist/
 cookies.txt
+reference_repo/
 refrence_repo/
 .DS_Store
+.vscode/
+.idea/

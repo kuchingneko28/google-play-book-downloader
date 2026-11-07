@@ -1,198 +1,232 @@
-import { cac } from 'cac';
-import fs from 'fs';
-import path from 'path';
-import { EpubDownloader } from './downloader/epub';
-import { PdfDownloader } from './downloader/pdf';
-import { GoogleBookManifest } from './types';
-import { getCookieHeader } from './utils/cookie';
-import { fetchWithRetry } from './utils/async';
-import { logger, intro, outro, withSpinner } from './utils/logger';
+import { cac } from "cac";
+import fs from "fs";
+import path from "path";
+import { runBook } from "./app";
+import { runWizard } from "./wizard";
+import { DownloaderError } from "./errors";
+import { intro, logger, outro } from "./utils/logger";
+import { RequestedFormat } from "./types";
+
+const VERSION = "2.1.0";
 
 interface CliOptions {
-  format: 'pdf' | 'epub' | 'auto';
-  cookies: string;
+  format: string;
+  cookies?: string;
   output: string;
   temp: string;
   pace: string;
   concurrency: string;
-  verbose: boolean;
-  metadataOnly: boolean;
+  verbose?: boolean;
+  metadataOnly?: boolean;
+  info?: boolean;
+  keepTemp?: boolean;
+  force?: boolean;
+  overwrite?: boolean;
+  interactive?: boolean;
 }
 
-/**
- * Automatically detects the format by inspecting the book manifest content.
- */
-async function detectFormat(
+async function handle(
+  bookIdArg: string | undefined,
+  options: CliOptions,
+  cli: ReturnType<typeof cac>,
+): Promise<void> {
+  let bookId = bookIdArg?.trim();
+  let format = options.format as RequestedFormat;
+  let concurrency = parseInteger(options.concurrency, 2, "Concurrency", 1);
+  let wizardUsed = false;
+
+  if (!bookId && !process.stdin.isTTY) {
+    cli.outputHelp();
+    return;
+  }
+
+  if (!bookId || options.interactive) {
+    if (!process.stdin.isTTY) {
+      throw new DownloaderError(
+        "Interactive mode requires a terminal. Pass a book ID instead.",
+      );
+    }
+
+    const wizard = await runWizard({
+      bookId,
+      format,
+      concurrency,
+    });
+
+    if (!wizard) return;
+
+    bookId = wizard.bookId;
+    format = wizard.format;
+    concurrency = wizard.concurrency;
+    wizardUsed = true;
+  }
+
+  if (!bookId) {
+    throw new DownloaderError("A Google Play Books volume ID is required.");
+  }
+
+  if (!isFormat(format)) {
+    throw new DownloaderError(
+      `Invalid format '${format}'. Use pdf, epub, or auto.`,
+    );
+  }
+
+  const pace = parseInteger(options.pace, 300, "Pace", 0);
+  const outputDir = path.resolve(options.output);
+  const tempDir = path.resolve(options.temp);
+  const keepTemp = Boolean(options.keepTemp);
+  const overwrite = Boolean(options.overwrite ?? options.force);
+  const mode = options.metadataOnly
+    ? "metadata"
+    : options.info
+      ? "info"
+      : "download";
+
+  if (!wizardUsed) intro(`playbook ${VERSION}`);
+  logger.debug(`Book ID: ${bookId}`);
+
+  const cleanup = createTempCleanup(tempDir, bookId, keepTemp);
+  process.once("SIGINT", cleanup);
+  process.once("SIGTERM", cleanup);
+
+  try {
+    await runBook({
+      bookId,
+      format,
+      mode,
+      cookies: options.cookies,
+      outputDir,
+      tempDir,
+      pace,
+      concurrency,
+      verbose: Boolean(options.verbose),
+      keepTemp,
+      overwrite,
+    });
+
+    if (mode === "info") {
+      outro("Book info fetched successfully.");
+    } else if (mode === "metadata") {
+      outro("Metadata extraction completed.");
+    }
+  } finally {
+    process.off("SIGINT", cleanup);
+    process.off("SIGTERM", cleanup);
+  }
+}
+
+function createTempCleanup(
+  tempDir: string,
   bookId: string,
-  cookiesPath: string
-): Promise<{ format: 'pdf' | 'epub'; manifest: GoogleBookManifest }> {
-  const cookieHeader = getCookieHeader(cookiesPath);
-  const headers = {
-    cookie: cookieHeader,
-    'user-agent':
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36',
+  keepTemp: boolean,
+): () => void {
+  return () => {
+    if (!keepTemp) {
+      try {
+        fs.rmSync(path.join(tempDir, bookId), {
+          recursive: true,
+          force: true,
+        });
+      } catch {
+        // Best effort on interruption.
+      }
+    }
+    process.exit(130);
   };
-  const url = `https://play.google.com/books/volumes/${bookId}/manifest?hl=en&source=ge-web-app`;
-
-  const response = await fetchWithRetry(url, { headers });
-  if (!response.ok) {
-    throw new Error(`Failed to fetch book manifest: ${response.statusText} (${response.status})`);
-  }
-
-  const manifest = (await response.json()) as GoogleBookManifest;
-  if (manifest.segment && manifest.segment.length > 0) {
-    return { format: 'epub', manifest };
-  }
-  if (manifest.page && manifest.page.length > 0) {
-    return { format: 'pdf', manifest };
-  }
-  throw new Error('No readable segments or pages found in book manifest.');
 }
 
-process.on('unhandledRejection', (reason) => {
-  const msg = reason instanceof Error ? reason.message : String(reason);
-  logger.error(`Unhandled Rejection: ${msg}`);
-  process.exit(1);
-});
+function parseInteger(
+  value: string | undefined,
+  fallback: number,
+  name: string,
+  minimum: number,
+): number {
+  if (value === undefined || value === "") return fallback;
 
-process.on('uncaughtException', (error) => {
-  logger.error(`Uncaught Exception: ${error.message}`);
-  process.exit(1);
-});
+  const parsed = Number.parseInt(String(value), 10);
+  if (!Number.isFinite(parsed) || parsed < minimum) {
+    throw new DownloaderError(
+      `${name} must be an integer greater than or equal to ${minimum}.`,
+    );
+  }
+  return parsed;
+}
 
-async function main(): Promise<void> {
-  const cli = cac('playbook');
+function isFormat(value: string): value is RequestedFormat {
+  return value === "pdf" || value === "epub" || value === "auto";
+}
+
+export async function main(): Promise<void> {
+  const cli = cac("playbook");
 
   cli
-    .command('[book-id]', 'Download Google Play Book by ID')
-    .option('-f, --format <format>', 'Output format (pdf, epub, or auto)', { default: 'pdf' })
-    .option('-c, --cookies <path>', 'Path to your cookies.txt file', { default: './cookies.txt' })
-    .option('-o, --output <dir>', 'Directory to save downloaded books', { default: './downloads' })
-    .option('-t, --temp <dir>', 'Directory for caching temporary files', { default: './temp' })
-    .option('-p, --pace <ms>', 'Pacing delay in milliseconds between requests', { default: '300' })
-    .option('-n, --concurrency <n>', 'Number of concurrent downloads (1 = sequential)', { default: '1' })
-    .option('-v, --verbose', 'Enable verbose output logging', { default: false })
-    .option('-m, --metadata-only', 'Save metadata and TOC JSON only without downloading book content', { default: false })
-    .action(async (bookId: string | undefined, options: CliOptions) => {
-      // If book-id is omitted, show the help menu
-      if (!bookId) {
-        cli.outputHelp();
-        process.exit(0);
-      }
-
-      logger.showDebug = options.verbose;
-
-      intro('Google Play Book Downloader');
-      logger.info(`Book ID: ${bookId}`);
-
-      // Resolve options paths
-      const cookiesPath = path.resolve(options.cookies);
-      const outputDir = path.resolve(options.output);
-      const tempDir = path.resolve(options.temp);
-      const paceMs = parseInt(options.pace, 10);
-      const concurrency = parseInt(options.concurrency, 10);
-
-      // Validate inputs
-      if (!fs.existsSync(cookiesPath)) {
-        logger.error(
-          `Cookies file not found at: ${cookiesPath}\nPlease export cookies.txt from Play Books in your browser and place it here.`
-        );
-        process.exit(1);
-      }
-
-      const cookieStat = fs.statSync(cookiesPath);
-      if (cookieStat.mode & 0o077) {
-        const mode = cookieStat.mode & 0o777;
-        logger.warn(
-          `Cookies file is readable by others (permissions: ${mode.toString(8)}). Consider restricting it with: chmod 600 ${cookiesPath}`
-        );
-      }
-
-      if (isNaN(paceMs) || paceMs < 0) {
-        logger.error('Pacing delay must be a positive number.');
-        process.exit(1);
-      }
-
-      if (isNaN(concurrency) || concurrency < 1) {
-        logger.error('Concurrency must be a positive number.');
-        process.exit(1);
-      }
-
-      // Register signal handlers for graceful temp cleanup
-      const bookTempPath = path.join(tempDir, bookId);
-      const cleanupOnSignal = () => {
-        if (fs.existsSync(bookTempPath)) {
-          fs.rmSync(bookTempPath, { recursive: true, force: true });
-        }
-        process.exit(0);
-      };
-      process.on('SIGINT', cleanupOnSignal);
-      process.on('SIGTERM', cleanupOnSignal);
-
-      let chosenFormat: 'pdf' | 'epub' = 'pdf';
-      let preFetchedManifest: GoogleBookManifest | undefined;
-
+    .command("[book-id]", "Download a purchased Google Play Book")
+    .option("-f, --format <format>", "Output format: pdf, epub, or auto", {
+      default: "auto",
+    })
+    .option(
+      "-c, --cookies <path>",
+      "Path to cookies.txt or a raw cookie string",
+      { default: "./cookies.txt" },
+    )
+    .option("-o, --output <dir>", "Directory for downloaded books", {
+      default: "./downloads",
+    })
+    .option("-t, --temp <dir>", "Directory for temporary files", {
+      default: "./temp",
+    })
+    .option("-p, --pace <ms>", "Delay between sequential requests", {
+      default: "300",
+    })
+    .option("-n, --concurrency <n>", "Concurrent downloads", {
+      default: "2",
+    })
+    .option("-v, --verbose", "Enable debug logging", { default: false })
+    .option("-m, --metadata-only", "Save metadata and TOC only", {
+      default: false,
+    })
+    .option("-i, --info", "Show book information without downloading", {
+      default: false,
+    })
+    .option("--keep-temp", "Keep temporary decrypted files", {
+      default: false,
+    })
+    .option("--force, --overwrite", "Overwrite an existing download", {
+      default: false,
+    })
+    .option("--interactive", "Force the interactive wizard", {
+      default: false,
+    })
+    .action(async (bookIdArg: string | undefined, options: CliOptions) => {
       try {
-        if (options.format === 'auto') {
-          const detected = await withSpinner('Auto-detecting optimal format...', () =>
-            detectFormat(bookId, cookiesPath)
-          );
-          chosenFormat = detected.format;
-          preFetchedManifest = detected.manifest;
-        } else if (options.format === 'pdf' || options.format === 'epub') {
-          chosenFormat = options.format;
+        await handle(bookIdArg, options, cli);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (error instanceof DownloaderError) {
+          logger.error(`[${error.name}] ${message}`);
         } else {
-          logger.error(`Invalid format '${options.format}'. Supported formats: pdf, epub, auto.`);
-          process.exit(1);
+          logger.error(`Execution failed: ${message}`);
         }
-
-        const downloaderOptions = {
-          cookiesPath,
-          outputDir,
-          tempDir,
-          pace: paceMs,
-          concurrency,
-          verbose: options.verbose,
-          interactive: false,
-          manifest: preFetchedManifest,
-        };
-
-        if (options.metadataOnly) {
-          logger.info('Extracting metadata and Table of Contents only...');
-          const downloader = chosenFormat === 'pdf' ? new PdfDownloader(bookId, downloaderOptions) : new EpubDownloader(bookId, downloaderOptions);
-          const html = await downloader.getBookHtml();
-          const manifest = await downloader.getManifest();
-          const metadata = manifest.metadata || {};
-          const toc = downloader.getToc(html);
-          const title = metadata.title || metadata.volume_title || 'Untitled';
-          
-          downloader.prepareOutputDir(title);
-          downloader.saveMetadata(metadata, title);
-          if (toc.length > 0 && downloader instanceof PdfDownloader) {
-            downloader.saveToc(toc, title);
-          }
-          outro('Metadata extraction complete!');
-          return;
-        }
-
-        if (chosenFormat === 'pdf') {
-          const downloader = new PdfDownloader(bookId, downloaderOptions);
-          await downloader.run();
-        } else {
-          const downloader = new EpubDownloader(bookId, downloaderOptions);
-          await downloader.run();
-        }
-        outro('Download completed successfully!');
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        logger.error(`Execution Failed: ${msg}`);
-        process.exit(1);
+        process.exitCode = 1;
       }
     });
 
   cli.help();
-  cli.version('2.0.0');
+  cli.version(VERSION, "-V, --version");
   cli.parse();
 }
 
-main();
+process.on("unhandledRejection", (reason) => {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  logger.error(`Unhandled rejection: ${message}`);
+  process.exitCode = 1;
+});
+
+process.on("uncaughtException", (error) => {
+  logger.error(`Uncaught exception: ${error.message}`);
+  process.exitCode = 1;
+});
+
+if (import.meta.main) {
+  main();
+}

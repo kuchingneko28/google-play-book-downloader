@@ -1,6 +1,11 @@
 /**
- * Strict TypeScript type declarations for Google Play Books API payloads.
+ * Type declarations for the Google Play Books reader payloads and the
+ * normalized structures used by the downloaders.
  */
+
+export type BookFormat = "pdf" | "epub";
+export type RequestedFormat = BookFormat | "auto";
+export type OutputMode = "download" | "info" | "metadata";
 
 export interface GoogleBookMetadata {
   title?: string;
@@ -37,7 +42,7 @@ export interface GoogleBookManifest {
   author?: string;
   language?: string;
   is_right_to_left?: boolean;
-  metadata: GoogleBookMetadata;
+  metadata?: GoogleBookMetadata;
   segment?: GoogleBookSegmentManifest[];
   page?: GoogleBookPageManifest[];
 }
@@ -52,4 +57,20 @@ export interface GoogleBookTocEntry {
   label: string;
   depth?: number;
   page_index?: number;
+}
+
+/**
+ * Metadata normalized from all the aliases Google uses in its manifests.
+ * Every field is safe to print or embed without further checks.
+ */
+export interface NormalizedMetadata {
+  title: string;
+  authors: string[];
+  author: string;
+  publisher: string;
+  publishedAt: string;
+  language: string;
+  pageCount: number;
+  preview: string;
+  volumeId: string;
 }
