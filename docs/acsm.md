@@ -6,7 +6,7 @@ Direct publisher files and reader reconstruction do not need any of this.
 
 ## Recommended: release bundle
 
-Download `playbook-linux-x64.zip` or `playbook-windows-x64.zip` from the latest release. Each bundle contains `playbook`, `libgourou/`, and the cookie hook. Extract it and run `playbook` / `playbook.exe`.
+Download `playbook-linux-x64.zip` or `playbook-windows-x64.zip` from the latest release. Each bundle contains `playbook`, `libgourou/`, and its runtime libraries; the Linux bundle also includes the cookie hook. Extract it and run `playbook` / `playbook.exe`.
 
 Activate Adobe DRM once:
 
@@ -32,7 +32,7 @@ If you prefer a system package or a custom build:
 
 - Arch/CachyOS: `yay -S libgourou-utils`
 - Linux build: install `build-essential libcurl4-openssl-dev libssl-dev libzip-dev libpugixml-dev`, apply `patches/libgourou-cookie.patch`, then `make BUILD_STATIC=1 STATIC_UTILS=1`.
-- Windows build: use MSYS2 with `mingw-w64-x86_64-gcc`, `mingw-w64-x86_64-libcurl`, `mingw-w64-x86_64-openssl`, `mingw-w64-x86_64-libzip`, `mingw-w64-x86_64-pugixml`, apply the patch, then `make CROSS=x86_64-w64-mingw32- BUILD_STATIC=1 STATIC_UTILS=1`.
+- Windows build: use MSYS2 with the `MSYS` runtime, install `git patch make cmake zip curl gcc libcurl-devel openssl-devel zlib-devel pkg-config`, build `libzip` and `pugixml` from source, apply the patch, then `make BUILD_STATIC=1 STATIC_UTILS=1`. See `.github/workflows/libgourou.yml` for the exact steps.
 - Or set `LIBGOUROU_URL` to a release archive and run `bun run setup`.
 
 Activate once:

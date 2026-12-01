@@ -140,6 +140,7 @@ jobs:
           cp pugixml/libpugixml.a libgourou/
           cd libgourou
           patch -p1 < ../patches/libgourou-cookie.patch
+          export CXXFLAGS=-D_GNU_SOURCE
           CPLUS_INCLUDE_PATH=/usr/local/include LIBRARY_PATH=/usr/local/lib make BUILD_STATIC=1 STATIC_UTILS=1 LDFLAGS="-L$PWD -lpugixml"
 
       - name: Package libgourou

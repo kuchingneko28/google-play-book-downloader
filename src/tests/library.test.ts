@@ -39,6 +39,7 @@ describe('parseLibraryItems', () => {
           'BOOK2',
           ['Preview Only', ['Author One', 'Author Two'], 'Preview Press', null, '', 0, '0.1.1.0.preview.1'],
         ],
+        ['BOOK3', ['Hidden', [], '', null, '', 0, '0.1.1.0.noview.0']],
         'not a book',
       ],
       null,
@@ -49,7 +50,7 @@ describe('parseLibraryItems', () => {
 
     const books = parseLibraryItems(payload);
 
-    expect(books).toHaveLength(2);
+    expect(books).toHaveLength(3);
     expect(books[0]).toEqual({
       id: 'BOOK1',
       title: 'Anak Sersan Jadi Panglima',
@@ -80,6 +81,12 @@ describe('parseLibraryItems', () => {
       author: 'Author One, Author Two',
       publishedAt: '',
       preview: 'preview',
+      downloads: [],
+    });
+    expect(books[2]).toMatchObject({
+      id: 'BOOK3',
+      title: 'Hidden',
+      preview: 'noview',
       downloads: [],
     });
   });

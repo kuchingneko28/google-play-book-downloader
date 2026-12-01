@@ -31,7 +31,7 @@ export interface LibraryBook {
   publishedAt: string;
   description: string;
   pageCount: number;
-  preview: 'full' | 'preview';
+  preview: 'full' | 'preview' | 'noview';
   thumbnail?: string;
   downloads: LibraryDownload[];
 }
@@ -116,6 +116,12 @@ export function findAcsmDownloads(book: LibraryBook, requested: RequestedFormat)
   return acsm.filter((download) => download.format === requested);
 }
 
+function parsePreview(tag: string): LibraryBook['preview'] {
+  if (tag === 'full' || tag.includes('.full.')) return 'full';
+  if (tag === 'noview' || tag.includes('.noview.')) return 'noview';
+  return 'preview';
+}
+
 /** Convert the raw `SyncUserLibrary` protobuf-JSON array into books. */
 export function parseLibraryItems(payload: unknown): LibraryBook[] {
   const items = Array.isArray(payload) ? asArray(payload[0]) : [];
@@ -137,7 +143,7 @@ export function parseLibraryItems(payload: unknown): LibraryBook[] {
     const description = stripHtml(unescapeHtml(asString(meta[4])));
     const pageCount = typeof meta[5] === 'number' ? meta[5] : 0;
     const previewTag = asString(meta[6]);
-    const preview = previewTag.includes('.full.') || previewTag === 'full' ? 'full' : 'preview';
+    const preview = parsePreview(previewTag);
 
     const cover = asArray(meta[7])[0];
     const thumbnail = Array.isArray(cover) ? asString(cover[0]) || undefined : undefined;

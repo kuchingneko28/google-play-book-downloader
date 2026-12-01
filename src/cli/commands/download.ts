@@ -110,6 +110,13 @@ export async function downloadCommand(
       });
     }
 
+    if (libraryBook.preview === 'noview') {
+      throw new AppError(`${libraryBook.title} is not available for download (preview: noview).`, {
+        hint: 'Check that the book is still in your library and available in your region.',
+        code: 'BOOK_NOT_VIEWABLE',
+      });
+    }
+
     const direct = findDirectDownload(libraryBook, format);
     logger.debug(direct ? `direct download: ${direct.format} ${direct.url}` : 'no direct download');
 

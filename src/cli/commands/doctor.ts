@@ -1,7 +1,13 @@
 import type { CAC } from 'cac';
 import fs from 'node:fs';
 import { hasLibraryAuth } from '../../api/library';
-import { findAcsmDownloader, findAdeptActivate, findAdeptDir, findAdeptRemove } from '../../utils/adobe';
+import {
+  findAcsmDownloader,
+  findAdeptActivate,
+  findAdeptDir,
+  findAdeptRemove,
+  findCookieHook,
+} from '../../utils/adobe';
 import { getCookieHeader, resolveCookieSource } from '../../utils/cookie';
 import { getDownloadsDir, getTempDir } from '../../utils/paths';
 import { AppError, isJson, logger, style } from '../../ui';
@@ -45,6 +51,25 @@ function checkCookies(): DoctorCheck {
   return { name: 'Cookies', status: 'ok', detail: source.value };
 }
 
+function checkCookieHook(): DoctorCheck {
+  if (process.platform === 'win32') {
+    return {
+      name: 'Cookie hook',
+      status: 'ok',
+      detail: 'Not required on Windows (patched libgourou reads ADEPT_COOKIE_FILE)',
+    };
+  }
+
+  const hook = findCookieHook();
+  return hook
+    ? { name: 'Cookie hook', status: 'ok', detail: hook }
+    : {
+        name: 'Cookie hook',
+        status: 'warn',
+        detail: 'Missing — ACSM fulfillment may hit HTTP 429 (run `bun run setup`)',
+      };
+}
+
 function checkDirectory(name: string, resolve: () => string): DoctorCheck {
   try {
     const directory = resolve();
@@ -86,6 +111,7 @@ export async function doctorCommand(): Promise<DoctorResult> {
       status: adeptRemove ? 'ok' : 'warn',
       detail: adeptRemove ?? 'Missing (run `bun run setup` or set LIBGOUROU_URL)',
     },
+    checkCookieHook(),
     {
       name: 'Adept activate',
       status: adeptActivate ? 'ok' : 'warn',
