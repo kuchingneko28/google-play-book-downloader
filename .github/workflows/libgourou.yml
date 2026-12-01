@@ -31,8 +31,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential git zip curl libcurl4-openssl-dev libssl-dev libzip-dev libpugixml-dev patch
-          curl -fsSL https://github.com/rledisez/libgourou/archive/refs/heads/master.tar.gz | tar -xz
-          mv libgourou-master libgourou
+          curl -fsSL https://github.com/rledisez/libgourou/archive/906b8a37334ac5d37dcae24c7508a427c19dbb66.tar.gz | tar -xz
+          mv libgourou-906b8a37334ac5d37dcae24c7508a427c19dbb66 libgourou
           cd libgourou
           patch -p1 < ../patches/libgourou-cookie.patch
           make BUILD_STATIC=1 STATIC_UTILS=1
@@ -104,15 +104,15 @@ jobs:
       - name: Build libzip and pugixml
         shell: msys2 {0}
         run: |
-          curl -fsSL https://github.com/zeux/pugixml/archive/refs/heads/master.tar.gz | tar -xz
-          mv pugixml-master pugixml
+          curl -fsSL https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz | tar -xz
+          mv pugixml-1.15 pugixml
           cd pugixml
           g++ -O2 -fPIC -I src -c src/pugixml.cpp -o pugixml.o
           ar rcs libpugixml.a pugixml.o
           cd ..
 
-          curl -fsSL https://github.com/nih-at/libzip/archive/refs/heads/main.tar.gz | tar -xz
-          mv libzip-main libzip
+          curl -fsSL https://github.com/nih-at/libzip/releases/download/v1.11.4/libzip-1.11.4.tar.gz | tar -xz
+          mv libzip-1.11.4 libzip
           cmake -S libzip -B libzip-build -G "Unix Makefiles" \
             -DBUILD_SHARED_LIBS=OFF \
             -DBUILD_TOOLS=OFF \
@@ -133,7 +133,8 @@ jobs:
       - name: Build libgourou
         shell: msys2 {0}
         run: |
-          git clone --depth 1 https://github.com/rledisez/libgourou.git libgourou
+          curl -fsSL https://github.com/rledisez/libgourou/archive/906b8a37334ac5d37dcae24c7508a427c19dbb66.tar.gz | tar -xz
+          mv libgourou-906b8a37334ac5d37dcae24c7508a427c19dbb66 libgourou
           mkdir -p libgourou/usr/include/pugixml
           cp pugixml/src/pugixml.hpp pugixml/src/pugiconfig.hpp libgourou/usr/include/pugixml/
           cp pugixml/libpugixml.a libgourou/
