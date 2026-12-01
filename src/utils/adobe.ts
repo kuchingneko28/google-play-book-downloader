@@ -103,8 +103,10 @@ export function hasAdobeDrmBackend(): boolean {
 
 function toolEnv(tool: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const libDir = path.dirname(tool);
+  const certFile = process.platform === 'win32' ? path.join(libDir, 'ca-bundle.crt') : null;
   return {
     ...process.env,
+    ...(certFile && fs.existsSync(certFile) ? { SSL_CERT_FILE: certFile } : {}),
     ...extra,
     LD_LIBRARY_PATH: [libDir, process.env.LD_LIBRARY_PATH].filter(Boolean).join(path.delimiter),
     DYLD_LIBRARY_PATH: [libDir, process.env.DYLD_LIBRARY_PATH].filter(Boolean).join(path.delimiter),

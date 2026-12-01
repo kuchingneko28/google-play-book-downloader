@@ -148,10 +148,13 @@ jobs:
         shell: msys2 {0}
         run: |
           mkdir -p artifact/libgourou
-          cp libgourou/utils/acsmdownloader* libgourou/utils/adept_activate* libgourou/utils/adept_remove* artifact/libgourou/
+          for name in acsmdownloader adept_activate adept_remove; do
+            cp "libgourou/utils/$name.exe" "artifact/libgourou/$name.exe" 2>/dev/null || cp "libgourou/utils/$name" "artifact/libgourou/$name"
+          done
           cp README.md cookies.example.txt artifact/
+          cp /usr/ssl/certs/ca-bundle.crt artifact/libgourou/ 2>/dev/null || cp /etc/ssl/certs/ca-certificates.crt artifact/libgourou/ 2>/dev/null || true
           for pass in 1 2 3; do
-            for binary in artifact/libgourou/*; do
+            for binary in artifact/libgourou/*.exe; do
               [ -f "$binary" ] || continue
               ldd "$binary" 2>/dev/null | awk '{print $3}' | grep -E '^/(usr|mingw64)/' | while read -r library; do
                 cp -n "$library" artifact/libgourou/ 2>/dev/null || true
