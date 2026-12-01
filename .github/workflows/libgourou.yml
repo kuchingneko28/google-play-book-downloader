@@ -32,8 +32,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential git zip libcurl4-openssl-dev libssl-dev libzip-dev libpugixml-dev patch
           git clone --depth 1 https://github.com/rledisez/libgourou.git libgourou
-          patch -p1 -d libgourou < patches/libgourou-cookie.patch
-          make -C libgourou BUILD_STATIC=1 STATIC_UTILS=1
+          cd libgourou
+          patch -p1 < ../patches/libgourou-cookie.patch
+          make BUILD_STATIC=1 STATIC_UTILS=1
 
       - name: Package libgourou
         run: |
@@ -92,7 +93,7 @@ jobs:
             make
             zip
             mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-libcurl
+            mingw-w64-x86_64-curl
             mingw-w64-x86_64-openssl
             mingw-w64-x86_64-libzip
             mingw-w64-x86_64-pugixml
@@ -102,8 +103,9 @@ jobs:
         shell: msys2 {0}
         run: |
           git clone --depth 1 https://github.com/rledisez/libgourou.git libgourou
-          patch -p1 -d libgourou < patches/libgourou-cookie.patch
-          make -C libgourou CROSS=x86_64-w64-mingw32- BUILD_STATIC=1 STATIC_UTILS=1
+          cd libgourou
+          patch -p1 < ../patches/libgourou-cookie.patch
+          make CROSS=x86_64-w64-mingw32- BUILD_STATIC=1 STATIC_UTILS=1
 
       - name: Package libgourou
         shell: msys2 {0}
