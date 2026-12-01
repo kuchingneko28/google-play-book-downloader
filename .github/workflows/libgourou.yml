@@ -91,21 +91,51 @@ jobs:
             git
             patch
             make
+            cmake
             zip
             gcc
             libcurl-devel
             openssl-devel
-            libzip-devel
-            pugixml-devel
             zlib-devel
+            pkg-config
+
+      - name: Build libzip and pugixml
+        shell: msys2 {0}
+        run: |
+          git clone --depth 1 https://github.com/zeux/pugixml.git pugixml
+          cd pugixml
+          g++ -O2 -fPIC -I src -c src/pugixml.cpp -o pugixml.o
+          ar rcs libpugixml.a pugixml.o
+          cd ..
+
+          git clone --depth 1 https://github.com/libzip/libzip.git libzip
+          cmake -S libzip -B libzip-build -G "Unix Makefiles" \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DBUILD_TOOLS=OFF \
+            -DBUILD_REGRESS=OFF \
+            -DBUILD_EXAMPLES=OFF \
+            -DBUILD_DOC=OFF \
+            -DENABLE_BZIP2=OFF \
+            -DENABLE_LZMA=OFF \
+            -DENABLE_ZSTD=OFF \
+            -DENABLE_OPENSSL=OFF \
+            -DENABLE_GNUTLS=OFF \
+            -DENABLE_MBEDTLS=OFF \
+            -DENABLE_COMMONCRYPTO=OFF \
+            -DCMAKE_INSTALL_PREFIX=/usr/local
+          cmake --build libzip-build --parallel 2
+          cmake --install libzip-build
 
       - name: Build libgourou
         shell: msys2 {0}
         run: |
           git clone --depth 1 https://github.com/rledisez/libgourou.git libgourou
+          mkdir -p libgourou/usr/include/pugixml
+          cp pugixml/src/pugixml.hpp pugixml/src/pugiconfig.hpp libgourou/usr/include/pugixml/
+          cp pugixml/libpugixml.a libgourou/
           cd libgourou
           patch -p1 < ../patches/libgourou-cookie.patch
-          make BUILD_STATIC=1 STATIC_UTILS=1
+          CPLUS_INCLUDE_PATH=/usr/local/include LIBRARY_PATH=/usr/local/lib make BUILD_STATIC=1 STATIC_UTILS=1 LDFLAGS="-L$PWD -lpugixml"
 
       - name: Package libgourou
         shell: msys2 {0}
@@ -113,9 +143,11 @@ jobs:
           mkdir -p artifact/libgourou
           cp libgourou/utils/*.exe artifact/libgourou/ 2>/dev/null || cp libgourou/utils/acsmdownloader libgourou/utils/adept_activate libgourou/utils/adept_remove artifact/libgourou/
           cp README.md cookies.example.txt artifact/
-          for binary in artifact/libgourou/*; do
-            ldd "$binary" 2>/dev/null | grep -oE '(/usr/bin|/mingw64/bin)/[^ ]+\.dll' | while read -r library; do
-              cp "$library" artifact/libgourou/
+          for pass in 1 2 3; do
+            for binary in artifact/libgourou/*; do
+              ldd "$binary" 2>/dev/null | grep -oE '(/usr/bin|/mingw64/bin)/[^ ]+\.dll' | while read -r library; do
+                cp -n "$library" artifact/libgourou/ 2>/dev/null || true
+              done
             done
           done
 
