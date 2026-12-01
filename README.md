@@ -1,142 +1,179 @@
 # google-play-book-downloader
 
-Downloads books from your Google Play Books library as PDF or EPUB. It's a Bun/TypeScript CLI with an interactive mode if you don't want to remember flags.
+Download purchased Google Play Books as PDF or EPUB. Bun/TypeScript CLI with an interactive shelf, original-file downloads, and optional ACSM decryption.
 
-It works with books your account can already open in the web reader. You need valid Google cookies, and they do expire.
+![License](https://img.shields.io/badge/license-MIT-blue)
+![Version](https://img.shields.io/badge/version-2.3.0-green)
+![CI](https://github.com/kuchingneko28/google-play-book-downloader/actions/workflows/ci.yml/badge.svg)
 
-## What it does
+## Features
 
-- **PDF**: downloads the page images the reader serves, decrypts them, and merges them into one PDF. Right-to-left books keep their page order. Metadata is written into the PDF where possible.
-- **EPUB**: downloads the book's text segments, decrypts them, and builds an EPUB 3 file (with an NCX fallback). Inline images and the cover are included, and fixed-layout pages stay as page images.
-- **Format detection**: with `--format auto` (the default), it looks at the manifest and picks PDF or EPUB.
-- **Resume**: downloaded and decrypted temp files are reused if a run is interrupted. EPUB segments are refreshed after 10 minutes because their image links expire.
-- **Retries**: failed requests are retried with backoff. Requests are also paced to avoid hammering the server.
-- **Filenames**: book titles keep their original characters instead of being flattened to ASCII.
+- **Shelf** — list your library and pick a book to download.
+- **Original files** — save publisher PDF/EPUB files directly when Google offers them.
+- **ACSM decryption** — fulfill and decrypt Adobe ACSM books automatically with libgourou.
+- **Rebuild fallback** — reconstruct PDF/EPUB from the reader with `--rebuild`.
+- **High-resolution output** — largest page images, original covers, native page sizing.
+- **Automation-friendly** — `--json`, `--quiet`, `--verbose`, `--non-interactive`.
 
 ## Requirements
 
-- [Bun](https://bun.sh) 1.0 or newer
+- [Bun](https://bun.sh) 1.4 or newer
 - A Google account with the book in your library
+- Optional: libgourou for ACSM books
 
-## Setup
+## Quick start
+
+From source:
 
 ```bash
 git clone https://github.com/kuchingneko28/google-play-book-downloader.git
 cd google-play-book-downloader
 bun install
+# add cookies.txt (see Cookies below)
+bun run start doctor
+bun run start shelf
 ```
 
-### Cookies
+Or use a release bundle from [Releases](https://github.com/kuchingneko28/google-play-book-downloader/releases/latest):
 
-Export your Google Play Books cookies in Netscape `cookies.txt` format and put the file in the project folder, or pass its path with `--cookies`.
+- `playbook-linux-x64.zip`
+- `playbook-windows-x64.zip`
 
-You can also pass the cookie header directly:
+Extract and run `./playbook` or `playbook.exe`. For ACSM books, activate libgourou once:
+
+```bash
+# Linux
+./libgourou/adept_activate -u <AdobeID> --output-dir "$HOME/.config/adept"
+
+# Windows
+libgourou\adept_activate.exe -u <AdobeID> --output-dir "%USERPROFILE%\.config\adept"
+```
+
+See [docs/acsm.md](docs/acsm.md) for details.
+
+## Cookies
+
+Export Google Play Books cookies as Netscape `cookies.txt` and put it next to the project, or pass it explicitly:
+
+```bash
+bun run start --cookies ./cookies.txt download <book-id>
+```
+
+You can also use a raw header:
 
 ```bash
 export GOOGLE_COOKIES="SID=...; HSID=...; SSID=..."
 ```
 
-Treat the cookie file like a password. It's already ignored by git, but don't share it.
+Cookies expire. Treat the file like a password; on Linux/macOS use `chmod 600 cookies.txt`.
 
 ## Usage
 
-Run it without arguments for the interactive prompt:
-
 ```bash
-bun start
+# Interactive shelf
+bun run start shelf
+
+# Download a book
+bun run start download ABC123XYZ
+bun run start download https://play.google.com/books/reader?id=ABC123XYZ
+bun run start download ABC123XYZ --format epub
+
+# Inspect without downloading
+bun run start info ABC123XYZ
+
+# Metadata and TOC only
+bun run start metadata ABC123XYZ
+
+# Rebuild from the reader instead of using an original/ACSM file
+bun run start download ABC123XYZ --rebuild
+
+# Health check
+bun run start doctor
 ```
 
-Or pass a book ID:
-
-```bash
-bun start BOOK_ID
-bun start BOOK_ID --format epub
-bun start BOOK_ID --format pdf
-bun start BOOK_ID --concurrency 4
-bun start BOOK_ID --info
-bun start BOOK_ID --metadata-only
-bun start BOOK_ID --force
-```
-
-You can get the book ID from the reader URL:
+The book ID comes from the reader URL:
 
 ```text
 https://play.google.com/books/reader?id=ABC123XYZ
 ```
 
-`ABC123XYZ` is the ID. Pasting the whole URL works too.
+## Commands
+
+| Command | Description |
+| --- | --- |
+| `download [book-id]` | Download a purchased book |
+| `shelf` | List your library and choose a book |
+| `info [book-id]` | Show book details without downloading |
+| `metadata [book-id]` | Save metadata and TOC only |
+| `doctor` | Check cookies, paths, libgourou, and runtime |
 
 ## Options
 
-| Option                   | Short | Default         | Description                            |
-| ------------------------ | ----- | --------------- | -------------------------------------- |
-| `--format <format>`      | `-f`  | `auto`          | `pdf`, `epub`, or `auto`               |
-| `--cookies <path>`       | `-c`  | `./cookies.txt` | Cookies file path or raw cookie string |
-| `--output <dir>`         | `-o`  | `./downloads`   | Where finished books go                |
-| `--temp <dir>`           | `-t`  | `./temp`        | Where partial downloads are cached     |
-| `--pace <ms>`            | `-p`  | `300`           | Delay between sequential requests      |
-| `--concurrency <n>`      | `-n`  | `2`             | Number of downloads to run at once     |
-| `--info`                 | `-i`  |                 | Show book details without downloading  |
-| `--metadata-only`        | `-m`  |                 | Save only metadata and TOC             |
-| `--force`, `--overwrite` |       |                 | Overwrite an existing output file      |
-| `--keep-temp`            |       |                 | Keep decrypted temp files after a run  |
-| `--verbose`              | `-v`  |                 | Show debug logging                     |
-| `--interactive`          |       |                 | Force the interactive prompt           |
-| `--help`                 | `-h`  |                 | Show help                              |
-| `--version`              | `-V`  |                 | Show version                           |
+| Option | Description |
+| --- | --- |
+| `--verbose` | Show debug logging |
+| `--quiet` | Only warnings and errors |
+| `--json` | One JSON result on stdout |
+| `--non-interactive` | Disable prompts |
+| `--cookies <path>` | Cookies file or raw cookie string |
+| `--output <dir>` | Output directory (default: `./downloads`) |
+| `--temp <dir>` | Temp directory (default: `./temp`) |
+
+Download options:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `-f, --format <format>` | `auto` | `pdf`, `epub`, or `auto` |
+| `-n, --concurrency <n>` | `2` | Parallel downloads |
+| `-p, --pace <ms>` | `300` | Delay between sequential requests |
+| `--keep-temp` | | Keep decrypted temp files |
+| `--force`, `--overwrite` | | Overwrite an existing download |
+| `--rebuild` | | Reconstruct from reader pages/segments |
+| `--interactive` | | Force the interactive prompt |
+
+## Environment
+
+Copy `.env.example` for all options. Common ones:
+
+| Variable | Description |
+| --- | --- |
+| `PLAYBOOK_COOKIES` | Cookies file path or raw header |
+| `PLAYBOOK_OUTPUT_DIR` | Download directory |
+| `PLAYBOOK_TEMP_DIR` | Temp directory |
+| `PLAYBOOK_FORMAT` | Default format |
+| `PLAYBOOK_CONCURRENCY` | Default concurrency |
+| `PLAYBOOK_PACE` | Default request delay |
 
 ## Output
-
-Each book gets its own folder:
 
 ```text
 downloads/
 └── Book Title/
     ├── Book Title.pdf        # or .epub
     ├── Book Title_metadata.json
-    └── Book Title_TOC.txt    # only when the book has a TOC
+    └── Book Title.pdf.acsm   # only when decryption is unavailable
 ```
 
-Temp files are removed after a successful run. Use `--keep-temp` if you want to inspect them.
+Direct publisher files are saved untouched. ACSM books are decrypted when libgourou is available; otherwise only the `.acsm` license is kept. Reader-only books need `--rebuild`.
 
-If some pages or segments can't be found, the tool warns you. That usually means the cookies are no longer valid.
+## ACSM / libgourou
+
+ACSM handling is optional. Release bundles and `bun run setup` include the needed libgourou build and cookie hook.
+
+- Setup and activation: [docs/acsm.md](docs/acsm.md)
+- Troubleshooting and environment variables: [docs/acsm.md#troubleshooting](docs/acsm.md#troubleshooting)
 
 ## Development
 
 ```bash
-bun test          # unit tests
-bun run check     # TypeScript check
-bun run build     # bundle to dist/
+bun test               # unit tests
+bun run check          # typecheck + fmt + tests
+bun run build          # bin/playbook
+bun run build:all      # Linux + Windows binaries in dist/
 ```
 
-## Project layout
+Tests run offline and never call Google.
 
-```text
-src/
-├── cli.ts              # argument parsing and signal handling
-├── app.ts              # shared run logic
-├── wizard.ts           # interactive prompts
-├── book.ts             # loads the reader page and manifest
-├── metadata.ts         # metadata normalization
-├── artifacts.ts        # metadata JSON and TOC output
-├── types.ts
-├── errors.ts
-├── client/
-│   └── play-books.ts   # HTTP client
-├── downloader/
-│   ├── base.ts         # shared download lifecycle
-│   ├── pdf.ts
-│   └── epub.ts
-├── epub/
-│   └── builder.ts      # EPUB 3 package builder
-└── utils/
-    ├── async.ts        # concurrency, pacing, retries
-    ├── cookie.ts
-    ├── crypto.ts
-    ├── logger.ts
-    └── text.ts
-```
+## Disclaimer
 
-## Notes
-
-This is meant for backing up books you've purchased. Don't use it to distribute someone else's work.
+For educational and archival use only. Respect copyright laws and the Google Play Books terms of service. Download only books you purchased.

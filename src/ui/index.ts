@@ -1,0 +1,27 @@
+/**
+ * Public UI surface.
+ *
+ * Keep this file as the single import point for commands and core modules.
+ */
+
+import * as clack from '@clack/prompts';
+import { isHuman, isInteractive, isQuiet } from './terminal';
+
+export * from './terminal';
+export * from './errors';
+export * from './logger';
+export * from './progress';
+export * from './prompts';
+export * from './render';
+
+/** Banner shown only for interactive human sessions. */
+export function intro(title: string): void {
+  if (isQuiet() || !isHuman() || !isInteractive()) return;
+  clack.intro(title);
+}
+
+/** Closing line; shown only for interactive sessions. */
+export function outro(message: string): void {
+  if (isQuiet() || !isHuman() || !isInteractive()) return;
+  clack.outro(message);
+}

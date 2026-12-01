@@ -1,0 +1,161 @@
+name: libgourou
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Build app
+        run: bun build src/index.ts --compile --target=bun-linux-x64 --outfile artifact/playbook
+
+      - name: Build libgourou
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git zip libcurl4-openssl-dev libssl-dev libzip-dev libpugixml-dev patch
+          git clone --depth 1 https://github.com/rledisez/libgourou.git libgourou
+          patch -p1 -d libgourou < patches/libgourou-cookie.patch
+          make -C libgourou BUILD_STATIC=1 STATIC_UTILS=1
+
+      - name: Package libgourou
+        run: |
+          mkdir -p artifact/libgourou
+          cp libgourou/utils/acsmdownloader libgourou/utils/adept_activate libgourou/utils/adept_remove artifact/libgourou/
+          cp README.md cookies.example.txt artifact/
+          cc -shared -fPIC -O2 -o artifact/libgourou/libadeptcookie.so src/native/curl-cookie.c -ldl
+          for binary in artifact/libgourou/*; do
+            ldd "$binary" 2>/dev/null | awk '{print $3}' | grep '^/' | grep -vE 'lib(c|m|pthread|dl|rt|gcc_s|stdc\+\+)\.so' | while read -r library; do
+              cp -L "$library" artifact/libgourou/
+            done
+          done
+
+      - name: Create archives
+        run: |
+          cd artifact
+          zip -r ../playbook-linux-x64.zip .
+          cd libgourou
+          zip -r ../../libgourou-linux-x64.zip .
+
+      - name: Upload Linux bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: playbook-linux-x64
+          path: |
+            playbook-linux-x64.zip
+            libgourou-linux-x64.zip
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        shell: pwsh
+        run: bun install
+
+      - name: Build app
+        shell: pwsh
+        run: bun build src/index.ts --compile --target=bun-windows-x64 --outfile artifact/playbook.exe
+
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            patch
+            make
+            zip
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-libcurl
+            mingw-w64-x86_64-openssl
+            mingw-w64-x86_64-libzip
+            mingw-w64-x86_64-pugixml
+            mingw-w64-x86_64-zlib
+
+      - name: Build libgourou
+        shell: msys2 {0}
+        run: |
+          git clone --depth 1 https://github.com/rledisez/libgourou.git libgourou
+          patch -p1 -d libgourou < patches/libgourou-cookie.patch
+          make -C libgourou CROSS=x86_64-w64-mingw32- BUILD_STATIC=1 STATIC_UTILS=1
+
+      - name: Package libgourou
+        shell: msys2 {0}
+        run: |
+          mkdir -p artifact/libgourou
+          cp libgourou/utils/*.exe artifact/libgourou/ 2>/dev/null || cp libgourou/utils/acsmdownloader libgourou/utils/adept_activate libgourou/utils/adept_remove artifact/libgourou/
+          cp README.md cookies.example.txt artifact/
+          for binary in artifact/libgourou/*; do
+            ldd "$binary" 2>/dev/null | grep -o '/mingw64/bin/[^ ]*\.dll' | while read -r library; do
+              cp "$library" artifact/libgourou/
+            done
+          done
+
+      - name: Create archives
+        shell: msys2 {0}
+        run: |
+          cd artifact
+          zip -r ../playbook-windows-x64.zip .
+          cd libgourou
+          zip -r ../../libgourou-windows-x64.zip .
+
+      - name: Upload Windows bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: playbook-windows-x64
+          path: |
+            playbook-windows-x64.zip
+            libgourou-windows-x64.zip
+
+  release:
+    needs: [linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download bundles
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create checksums
+        run: |
+          cd dist
+          sha256sum *.zip > SHA256SUMS.txt
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/playbook-linux-x64.zip
+            dist/playbook-windows-x64.zip
+            dist/libgourou-linux-x64.zip
+            dist/libgourou-windows-x64.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

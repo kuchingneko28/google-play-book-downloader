@@ -1,0 +1,87 @@
+# ACSM decryption
+
+Google sometimes offers purchased books only as Adobe ACSM licenses. The tool can fulfill those licenses and decrypt the resulting PDF/EPUB automatically.
+
+Direct publisher files and reader reconstruction do not need any of this.
+
+## Recommended: release bundle
+
+Download `playbook-linux-x64.zip` or `playbook-windows-x64.zip` from the latest release. Each bundle contains `playbook`, `libgourou/`, and the cookie hook. Extract it and run `playbook` / `playbook.exe`.
+
+Activate Adobe DRM once:
+
+```bash
+# Linux
+./libgourou/adept_activate -u <AdobeID> --output-dir "$HOME/.config/adept"
+
+# Windows
+libgourou\adept_activate.exe -u <AdobeID> --output-dir "%USERPROFILE%\.config\adept"
+```
+
+Then download normally:
+
+```bash
+playbook download <book-id>
+```
+
+## Source checkout
+
+`bun run setup` automatically downloads `libgourou-linux-x64.zip` or `libgourou-windows-x64.zip` from the latest release and installs it into `bin/libgourou/`.
+
+If you prefer a system package or a custom build:
+
+- Arch/CachyOS: `yay -S libgourou-utils`
+- Linux build: install `build-essential libcurl4-openssl-dev libssl-dev libzip-dev libpugixml-dev`, apply `patches/libgourou-cookie.patch`, then `make BUILD_STATIC=1 STATIC_UTILS=1`.
+- Windows build: use MSYS2 with `mingw-w64-x86_64-gcc`, `mingw-w64-x86_64-libcurl`, `mingw-w64-x86_64-openssl`, `mingw-w64-x86_64-libzip`, `mingw-w64-x86_64-pugixml`, apply the patch, then `make CROSS=x86_64-w64-mingw32- BUILD_STATIC=1 STATIC_UTILS=1`.
+- Or set `LIBGOUROU_URL` to a release archive and run `bun run setup`.
+
+Activate once:
+
+```bash
+./bin/libgourou/adept_activate -u <AdobeID> --output-dir "$HOME/.config/adept"
+```
+
+## How it works
+
+1. The tool downloads the `.acsm` license.
+2. `acsmdownloader` fulfills it into the encrypted publisher file.
+3. `adept_remove` removes Adobe DRM.
+4. Only the final `.pdf` / `.epub` is kept; temporary files are deleted.
+
+The tool passes Google cookies to `acsmdownloader` through `ADEPT_COOKIE_FILE`. Linux source installs also build `libadeptcookie.so` so unpatched libgourou binaries load those cookies. This avoids Google's HTTP 429 throttling.
+
+If decryption is unavailable or fails, only the small `.acsm` license is kept so it can be opened in Adobe Digital Editions.
+
+## Troubleshooting
+
+**`E_AUTH_FAILED ... User does not exist`**
+
+Adobe moved ebook services to ByteBooks. Older Adobe ID accounts are no longer accepted by `adept_activate`. Use an anonymous activation instead:
+
+```bash
+adept_activate --anonymous --random-serial --output-dir "$HOME/.config/adept"
+```
+
+**`E_GOOGLE_DEVICE_LIMIT_REACHED`**
+
+Google limits devices per Adobe identity. Reuse the existing `~/.config/adept`; do not create a new anonymous activation for every run.
+
+**HTTP 429**
+
+Google throttles ACSM fulfillment without Google cookies. Run `bun run setup` to build the cookie hook, or use a release bundle. Optional retries:
+
+```bash
+PLAYBOOK_ACSM_RETRIES=2 playbook download <book-id>
+```
+
+## Environment variables
+
+| Variable | Description |
+| --- | --- |
+| `LIBGOUROU_URL` | Release archive or direct binary URL used by `bun run setup` |
+| `ADEPT_REMOVE_PATH` | Path to `adept_remove` |
+| `ADEPT_ACTIVATE_PATH` | Path to `adept_activate` |
+| `ACSM_DOWNLOADER_PATH` | Path to `acsmdownloader` |
+| `ADEPT_COOKIE_HOOK` | Path to `libadeptcookie.so` |
+| `ADEPT_DIR` | Directory with `device.xml`, `activation.xml`, and `devicesalt` |
+| `PLAYBOOK_ACSM_RETRIES` | Retry 429 responses (default: `0`) |

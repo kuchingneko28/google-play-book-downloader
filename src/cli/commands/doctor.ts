@@ -1,0 +1,140 @@
+import type { CAC } from 'cac';
+import fs from 'node:fs';
+import { hasLibraryAuth } from '../../api/library';
+import { findAcsmDownloader, findAdeptActivate, findAdeptDir, findAdeptRemove } from '../../utils/adobe';
+import { getCookieHeader, resolveCookieSource } from '../../utils/cookie';
+import { getDownloadsDir, getTempDir } from '../../utils/paths';
+import { AppError, isJson, logger, style } from '../../ui';
+import { runCommand } from './run';
+
+const log = logger.scope('doctor');
+
+export interface DoctorCheck {
+  name: string;
+  status: 'ok' | 'warn' | 'missing';
+  detail: string;
+}
+
+export interface DoctorResult {
+  healthy: boolean;
+  checks: DoctorCheck[];
+}
+
+function checkCookies(): DoctorCheck {
+  const source = resolveCookieSource();
+
+  if (source.kind === 'inline') {
+    return { name: 'Cookies', status: 'ok', detail: 'Inline cookie header (GOOGLE_COOKIES)' };
+  }
+
+  if (!fs.existsSync(source.value)) {
+    return { name: 'Cookies', status: 'missing', detail: `Missing (${source.value})` };
+  }
+
+  if (process.platform !== 'win32') {
+    const mode = fs.statSync(source.value).mode & 0o777;
+    if ((mode & 0o077) !== 0) {
+      return {
+        name: 'Cookies',
+        status: 'warn',
+        detail: `${source.value} (mode ${mode.toString(8)} — chmod 600 recommended)`,
+      };
+    }
+  }
+
+  return { name: 'Cookies', status: 'ok', detail: source.value };
+}
+
+function checkDirectory(name: string, resolve: () => string): DoctorCheck {
+  try {
+    const directory = resolve();
+    fs.accessSync(directory, fs.constants.W_OK);
+    return { name, status: 'ok', detail: directory };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { name, status: 'missing', detail: message };
+  }
+}
+
+function checkLibraryAuth(): DoctorCheck {
+  try {
+    return hasLibraryAuth(getCookieHeader())
+      ? { name: 'Library API', status: 'ok', detail: 'SAPISID cookie present' }
+      : { name: 'Library API', status: 'warn', detail: 'SAPISID missing — shelf may fail' };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { name: 'Library API', status: 'missing', detail: message };
+  }
+}
+
+export async function doctorCommand(): Promise<DoctorResult> {
+  const adeptRemove = findAdeptRemove();
+  const adeptActivate = findAdeptActivate();
+  const acsmDownloader = findAcsmDownloader();
+  const adeptDir = findAdeptDir();
+
+  const checks: DoctorCheck[] = [
+    checkCookies(),
+    checkLibraryAuth(),
+    {
+      name: 'ACSM fulfill',
+      status: acsmDownloader ? 'ok' : 'warn',
+      detail: acsmDownloader ?? 'Missing (run `bun run setup` or set LIBGOUROU_URL)',
+    },
+    {
+      name: 'Adept remove',
+      status: adeptRemove ? 'ok' : 'warn',
+      detail: adeptRemove ?? 'Missing (run `bun run setup` or set LIBGOUROU_URL)',
+    },
+    {
+      name: 'Adept activate',
+      status: adeptActivate ? 'ok' : 'warn',
+      detail: adeptActivate ?? 'Missing (needed only to activate a device)',
+    },
+    {
+      name: 'Adept device',
+      status: adeptDir ? 'ok' : 'warn',
+      detail: adeptDir ?? 'Not activated (run adept_activate)',
+    },
+    checkDirectory('Output dir', getDownloadsDir),
+    checkDirectory('Temp dir', getTempDir),
+    { name: 'Bun', status: 'ok', detail: Bun.version },
+  ];
+
+  if (!isJson()) {
+    logger.step('System');
+    for (const check of checks) {
+      const color = check.status === 'ok' ? style.green : check.status === 'warn' ? style.yellow : style.red;
+      logger.kv(check.name, color(check.detail));
+    }
+  }
+
+  log.debug(`platform: ${process.platform}-${process.arch}`);
+
+  return {
+    healthy: checks.every((check) => check.status !== 'missing'),
+    checks,
+  };
+}
+
+export function register(cli: CAC): void {
+  cli
+    .command('doctor', 'Check cookies, paths, and runtime health')
+    .example('playbook doctor')
+    .example('playbook doctor --json')
+    .action(async () => {
+      await runCommand('Doctor', async () => {
+        const result = await doctorCommand();
+        if (!result.healthy) {
+          if (isJson()) {
+            process.exitCode = 1;
+            return result;
+          }
+          throw new AppError('Doctor found problems.', {
+            hint: 'Fix the items marked Missing above.',
+          });
+        }
+        return result;
+      });
+    });
+}

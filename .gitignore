@@ -1,14 +1,34 @@
-node_modules
+# Dependencies
+node_modules/
+
+# Environment
+.env
+.env.local
+
+# Cookies
+cookies.txt
+temp_cookies_test.txt
+
+# Build
+bin/
+dist/
+tsconfig.tsbuildinfo
+temp_gourou/
+
+# Application Data
+downloads/
+temp/
 *.pdf
 *.epub
 *_TOC.txt
 *_metadata.json
-temp/
-downloads/
-dist/
-cookies.txt
-reference_repo/
-refrence_repo/
+*.log
+
+# System
 .DS_Store
 .vscode/
 .idea/
+
+# Local references
+reference_repo/
+refrence_repo/
