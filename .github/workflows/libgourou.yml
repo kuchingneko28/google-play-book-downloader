@@ -30,8 +30,9 @@ jobs:
       - name: Build libgourou
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git zip libcurl4-openssl-dev libssl-dev libzip-dev libpugixml-dev patch
-          git clone --depth 1 https://github.com/rledisez/libgourou.git libgourou
+          sudo apt-get install -y build-essential git zip curl libcurl4-openssl-dev libssl-dev libzip-dev libpugixml-dev patch
+          curl -fsSL https://github.com/rledisez/libgourou/archive/refs/heads/master.tar.gz | tar -xz
+          mv libgourou-master libgourou
           cd libgourou
           patch -p1 < ../patches/libgourou-cookie.patch
           make BUILD_STATIC=1 STATIC_UTILS=1
@@ -93,6 +94,7 @@ jobs:
             make
             cmake
             zip
+            curl
             gcc
             libcurl-devel
             openssl-devel
@@ -102,13 +104,15 @@ jobs:
       - name: Build libzip and pugixml
         shell: msys2 {0}
         run: |
-          git clone --depth 1 https://github.com/zeux/pugixml.git pugixml
+          curl -fsSL https://github.com/zeux/pugixml/archive/refs/heads/master.tar.gz | tar -xz
+          mv pugixml-master pugixml
           cd pugixml
           g++ -O2 -fPIC -I src -c src/pugixml.cpp -o pugixml.o
           ar rcs libpugixml.a pugixml.o
           cd ..
 
-          git clone --depth 1 https://github.com/libzip/libzip.git libzip
+          curl -fsSL https://github.com/nih-at/libzip/archive/refs/heads/main.tar.gz | tar -xz
+          mv libzip-main libzip
           cmake -S libzip -B libzip-build -G "Unix Makefiles" \
             -DBUILD_SHARED_LIBS=OFF \
             -DBUILD_TOOLS=OFF \
