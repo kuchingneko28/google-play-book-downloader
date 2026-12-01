@@ -158,7 +158,7 @@ Direct publisher files are saved untouched. ACSM books are decrypted when libgou
 
 ## ACSM / libgourou
 
-ACSM handling is optional. Release bundles and `bun run setup` include the needed libgourou build and cookie hook.
+ACSM handling is optional. Release bundles and `bun run setup` include the needed libgourou build (and the cookie hook on Linux).
 
 - Setup and activation: [docs/acsm.md](docs/acsm.md)
 - Troubleshooting and environment variables: [docs/acsm.md#troubleshooting](docs/acsm.md#troubleshooting)
