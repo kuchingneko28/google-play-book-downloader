@@ -148,15 +148,17 @@ jobs:
         shell: msys2 {0}
         run: |
           mkdir -p artifact/libgourou
-          cp libgourou/utils/*.exe artifact/libgourou/ 2>/dev/null || cp libgourou/utils/acsmdownloader libgourou/utils/adept_activate libgourou/utils/adept_remove artifact/libgourou/
+          cp libgourou/utils/acsmdownloader* libgourou/utils/adept_activate* libgourou/utils/adept_remove* artifact/libgourou/
           cp README.md cookies.example.txt artifact/
           for pass in 1 2 3; do
             for binary in artifact/libgourou/*; do
-              ldd "$binary" 2>/dev/null | grep -oE '(/usr/bin|/mingw64/bin)/[^ ]+\.dll' | while read -r library; do
+              [ -f "$binary" ] || continue
+              ldd "$binary" 2>/dev/null | awk '{print $3}' | grep -E '^/(usr|mingw64)/' | while read -r library; do
                 cp -n "$library" artifact/libgourou/ 2>/dev/null || true
-              done
+              done || true
             done
           done
+          ls -la artifact/libgourou
 
       - name: Create archives
         shell: msys2 {0}
