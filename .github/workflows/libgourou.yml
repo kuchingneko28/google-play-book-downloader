@@ -85,19 +85,19 @@ jobs:
       - name: Setup MSYS2
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: MSYS
           update: true
           install: >-
             git
             patch
             make
             zip
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-curl
-            mingw-w64-x86_64-openssl
-            mingw-w64-x86_64-libzip
-            mingw-w64-x86_64-pugixml
-            mingw-w64-x86_64-zlib
+            gcc
+            libcurl-devel
+            openssl-devel
+            libzip-devel
+            pugixml-devel
+            zlib-devel
 
       - name: Build libgourou
         shell: msys2 {0}
@@ -105,7 +105,7 @@ jobs:
           git clone --depth 1 https://github.com/rledisez/libgourou.git libgourou
           cd libgourou
           patch -p1 < ../patches/libgourou-cookie.patch
-          make CROSS=x86_64-w64-mingw32- BUILD_STATIC=1 STATIC_UTILS=1
+          make BUILD_STATIC=1 STATIC_UTILS=1
 
       - name: Package libgourou
         shell: msys2 {0}
@@ -114,7 +114,7 @@ jobs:
           cp libgourou/utils/*.exe artifact/libgourou/ 2>/dev/null || cp libgourou/utils/acsmdownloader libgourou/utils/adept_activate libgourou/utils/adept_remove artifact/libgourou/
           cp README.md cookies.example.txt artifact/
           for binary in artifact/libgourou/*; do
-            ldd "$binary" 2>/dev/null | grep -o '/mingw64/bin/[^ ]*\.dll' | while read -r library; do
+            ldd "$binary" 2>/dev/null | grep -oE '(/usr/bin|/mingw64/bin)/[^ ]+\.dll' | while read -r library; do
               cp "$library" artifact/libgourou/
             done
           done
