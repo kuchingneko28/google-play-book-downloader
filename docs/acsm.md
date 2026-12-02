@@ -1,10 +1,10 @@
 # ACSM decryption
 
-Google sometimes offers purchased books only as Adobe ACSM licenses. The tool can fulfill those licenses and decrypt the resulting PDF/EPUB automatically.
+Some purchased Google Play Books are delivered as Adobe ACSM licenses instead of direct PDF/EPUB files. `playbook` can fulfill those licenses and decrypt the result with libgourou.
 
-Direct publisher files and reader reconstruction do not need any of this.
+Direct publisher files and reader rebuilds (`--rebuild`) do not use this path.
 
-## Recommended: release bundle
+## Release bundle
 
 Download `playbook-linux-x64.zip` or `playbook-windows-x64.zip` from the latest release. Each bundle contains `playbook`, `libgourou/`, and its runtime libraries; the Linux bundle also includes the cookie hook. Extract it and run `playbook` / `playbook.exe`.
 

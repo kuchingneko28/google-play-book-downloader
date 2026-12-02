@@ -1,6 +1,8 @@
-# google-play-book-downloader
+# playbook
 
-Download purchased Google Play Books as PDF or EPUB. Bun/TypeScript CLI with an interactive shelf, original-file downloads, and optional ACSM decryption.
+A CLI tool to download and decrypt purchased Google Play Books into PDF or EPUB.
+
+`playbook` saves the original publisher file when Google provides one, decrypts Adobe ACSM licenses with libgourou, and can rebuild a book from the reader as a last resort. Built with Bun and TypeScript.
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Version](https://img.shields.io/github/package-json/v/kuchingneko28/google-play-book-downloader)
@@ -8,12 +10,12 @@ Download purchased Google Play Books as PDF or EPUB. Bun/TypeScript CLI with an 
 
 ## Features
 
-- **Shelf** — list your library and pick a book to download.
-- **Original files** — save publisher PDF/EPUB files directly when Google offers them.
-- **ACSM decryption** — fulfill and decrypt Adobe ACSM books automatically with libgourou.
-- **Rebuild fallback** — reconstruct PDF/EPUB from the reader with `--rebuild`.
-- **High-resolution output** — largest page images, original covers, native page sizing.
-- **Automation-friendly** — `--json`, `--quiet`, `--verbose`, `--non-interactive`.
+- **Your shelf** — list your library and pick a book interactively.
+- **Original files** — save publisher PDF/EPUB files untouched.
+- **ACSM decryption** — fulfill and decrypt Adobe licenses automatically.
+- **Reader fallback** — rebuild a PDF/EPUB from the reader with `--rebuild`.
+- **High-quality output** — largest page images, original covers, native page sizing.
+- **Scriptable** — `--json`, `--quiet`, `--verbose`, and `--non-interactive`.
 
 ## Requirements
 
@@ -26,25 +28,28 @@ Release bundles are built for **Linux x64** and **Windows x64**. Source installs
 
 ## Quick start
 
-From source:
+### From source
 
 ```bash
 git clone https://github.com/kuchingneko28/google-play-book-downloader.git
 cd google-play-book-downloader
 bun install
-# optional: build the binary and install libgourou for ACSM books
-bun run setup
-# add cookies.txt (see Cookies below)
+bun run setup   # optional: build the binary and install libgourou
 bun run start doctor
 bun run start shelf
 ```
 
-Or use a release bundle from [Releases](https://github.com/kuchingneko28/google-play-book-downloader/releases/latest):
+### Release bundle
 
-- `playbook-linux-x64.zip`
-- `playbook-windows-x64.zip`
+Download `playbook-linux-x64.zip` or `playbook-windows-x64.zip` from [Releases](https://github.com/kuchingneko28/google-play-book-downloader/releases/latest), then extract and run:
 
-Extract and run `./playbook` or `playbook.exe`. For ACSM books, activate libgourou once:
+```bash
+./playbook doctor
+./playbook shelf
+# Windows: playbook.exe doctor
+```
+
+For ACSM books, activate libgourou once:
 
 ```bash
 # Linux
@@ -56,17 +61,15 @@ libgourou\adept_activate.exe --anonymous --random-serial --output-dir "%USERPROF
 
 Older Adobe IDs can also work with `-u <AdobeID>` in place of `--anonymous --random-serial`; see [docs/acsm.md](docs/acsm.md) if activation fails.
 
-See [docs/acsm.md](docs/acsm.md) for details.
-
 ## Cookies
 
-Export Google Play Books cookies as Netscape `cookies.txt` and put it next to the project, or pass it explicitly:
+Export cookies for `play.google.com` in Netscape format—for example with a cookie-export browser extension—and save them as `cookies.txt`, or pass them explicitly:
 
 ```bash
-bun run start --cookies ./cookies.txt download <book-id>
+playbook --cookies ./cookies.txt download <book-id>
 ```
 
-You can also use a raw header:
+You can also pass a raw cookie header:
 
 ```bash
 export GOOGLE_COOKIES="SID=...; HSID=...; SSID=..."
@@ -74,28 +77,34 @@ export GOOGLE_COOKIES="SID=...; HSID=...; SSID=..."
 
 Cookies expire. Treat the file like a password; on Linux/macOS use `chmod 600 cookies.txt`.
 
+The examples below use the `playbook` binary. In a source checkout, use `bun run start` instead:
+
+```bash
+bun run start shelf
+```
+
 ## Usage
 
 ```bash
 # Interactive shelf
-bun run start shelf
+playbook shelf
 
 # Download a book
-bun run start download ABC123XYZ
-bun run start download https://play.google.com/books/reader?id=ABC123XYZ
-bun run start download ABC123XYZ --format epub
+playbook download ABC123XYZ
+playbook download https://play.google.com/books/reader?id=ABC123XYZ
+playbook download ABC123XYZ --format epub
 
 # Inspect without downloading
-bun run start info ABC123XYZ
+playbook info ABC123XYZ
 
-# Metadata and TOC only
-bun run start metadata ABC123XYZ
+# Metadata and table of contents only
+playbook metadata ABC123XYZ
 
 # Rebuild from the reader instead of using an original/ACSM file
-bun run start download ABC123XYZ --rebuild
+playbook download ABC123XYZ --rebuild
 
 # Health check
-bun run start doctor
+playbook doctor
 ```
 
 The book ID comes from the reader URL:
@@ -108,35 +117,35 @@ https://play.google.com/books/reader?id=ABC123XYZ
 
 | Command | Description |
 | --- | --- |
-| `download [book-id]` | Download a purchased book |
-| `shelf` | List your library and choose a book |
-| `info [book-id]` | Show book details without downloading |
-| `metadata [book-id]` | Save metadata and TOC only |
-| `doctor` | Check cookies, paths, libgourou, and runtime |
+| `download [book-id]` | Download a purchased book as PDF or EPUB |
+| `shelf` | Browse your library and pick a book |
+| `info [book-id]` | Show book details and detected format |
+| `metadata [book-id]` | Save metadata and table of contents only |
+| `doctor` | Check cookies, paths, and ACSM setup |
 
 ## Options
 
 | Option | Description |
 | --- | --- |
-| `--verbose` | Show debug logging |
-| `--quiet` | Only warnings and errors |
-| `--json` | One JSON result on stdout |
-| `--non-interactive` | Disable prompts |
-| `--cookies <path>` | Cookies file or raw cookie string |
-| `--output <dir>` | Output directory (default: `./downloads`) |
-| `--temp <dir>` | Temp directory (default: `./temp`) |
+| `--verbose` | Show debug details |
+| `--quiet` | Warnings and errors only |
+| `--json` | Print one JSON result to stdout |
+| `--non-interactive` | Never show prompts |
+| `--cookies <path>` | Cookies file or raw cookie header |
+| `--output <dir>` | Where books are saved (default: `./downloads`) |
+| `--temp <dir>` | Where temporary files go (default: `./temp`) |
 
 Download options:
 
 | Option | Default | Description |
 | --- | --- | --- |
 | `-f, --format <format>` | `auto` | `pdf`, `epub`, or `auto` |
-| `-n, --concurrency <n>` | `2` | Parallel downloads |
-| `-p, --pace <ms>` | `300` | Delay between sequential requests |
-| `--keep-temp` | | Keep decrypted temp files |
+| `-n, --concurrency <n>` | `2` | Parallel downloads when rebuilding |
+| `-p, --pace <ms>` | `300` | Delay between sequential rebuild requests |
+| `--keep-temp` | | Keep temporary rebuild files |
 | `--force`, `--overwrite` | | Overwrite an existing download |
 | `--rebuild` | | Reconstruct from reader pages/segments |
-| `--interactive` | | Force the interactive prompt |
+| `--interactive` | | Run the prompt wizard |
 
 ## Environment
 
@@ -173,7 +182,7 @@ Release downloads include `SHA256SUMS.txt`; verify with `sha256sum -c SHA256SUMS
 
 ## ACSM / libgourou
 
-ACSM handling is optional. Release bundles and `bun run setup` include the needed libgourou build (and the cookie hook on Linux).
+ACSM decryption is optional. Release bundles and `bun run setup` include libgourou, plus the cookie hook on Linux.
 
 - Setup and activation: [docs/acsm.md](docs/acsm.md)
 - Troubleshooting and environment variables: [docs/acsm.md#troubleshooting](docs/acsm.md#troubleshooting)
@@ -191,4 +200,4 @@ Tests run offline and never call Google. Release steps are in [RELEASING.md](REL
 
 ## Disclaimer
 
-For educational and archival use only. Respect copyright laws and the Google Play Books terms of service. Download only books you purchased.
+Use only with books you purchased. Respect copyright laws and the Google Play Books terms of service.

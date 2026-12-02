@@ -1,7 +1,7 @@
 {
   "name": "google-play-book-downloader",
   "version": "2.3.1",
-  "description": "A CLI tool to download purchased Google Play Books as PDF or EPUB using Bun and TypeScript.",
+  "description": "A CLI tool to download and decrypt purchased Google Play Books into PDF or EPUB.",
   "type": "module",
   "bin": {
     "playbook": "./src/index.ts"
