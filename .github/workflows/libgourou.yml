@@ -54,7 +54,7 @@ jobs:
       - name: Build libgourou
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git zip curl libcurl4-openssl-dev libssl-dev libzip-dev libpugixml-dev patch
+          sudo apt-get install -y build-essential git zip curl openssl libcurl4-openssl-dev libssl-dev libzip-dev libpugixml-dev patch
           curl -fSL --retry 5 --retry-delay 5 --retry-all-errors https://codeload.github.com/rledisez/libgourou/tar.gz/906b8a37334ac5d37dcae24c7508a427c19dbb66 | tar -xz
           mv libgourou-906b8a37334ac5d37dcae24c7508a427c19dbb66 libgourou
           cd libgourou
@@ -72,6 +72,10 @@ jobs:
               cp -L "$library" artifact/libgourou/
             done
           done
+          modules_dir=$(openssl version -m | sed -E 's/^MODULESDIR: "(.*)"/\1/')
+          test -f "$modules_dir/legacy.so"
+          mkdir -p artifact/libgourou/ossl-modules
+          cp "$modules_dir/legacy.so" artifact/libgourou/ossl-modules/
 
       - name: Create archives
         run: |
@@ -88,6 +92,7 @@ jobs:
           ./playbook --version
           test -x libgourou/acsmdownloader
           test -f libgourou/libadeptcookie.so
+          test -f libgourou/ossl-modules/legacy.so
           test -f LICENSE
 
       - name: Upload Linux bundle
@@ -189,6 +194,9 @@ jobs:
           done
           cp README.md LICENSE cookies.example.txt artifact/
           cp /usr/ssl/certs/ca-bundle.crt artifact/libgourou/ 2>/dev/null || cp /etc/ssl/certs/ca-certificates.crt artifact/libgourou/ 2>/dev/null || true
+          test -f /usr/lib/ossl-modules/legacy.dll
+          mkdir -p artifact/libgourou/ossl-modules
+          cp /usr/lib/ossl-modules/legacy.dll artifact/libgourou/ossl-modules/
           for pass in 1 2 3; do
             for binary in artifact/libgourou/*.exe; do
               [ -f "$binary" ] || continue
@@ -216,6 +224,7 @@ jobs:
           ./playbook.exe --version
           test -f libgourou/acsmdownloader.exe
           test -f libgourou/ca-bundle.crt
+          test -f libgourou/ossl-modules/legacy.dll
           test -f LICENSE
 
       - name: Upload Windows bundle

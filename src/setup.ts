@@ -113,8 +113,14 @@ async function installLibgourou(): Promise<void> {
     }
 
     for (const file of extracted) {
-      if (!/\.(dll|so(?:\.\d+)*|dylib)$/i.test(path.basename(file))) continue;
-      fs.copyFileSync(file, path.join(LIBGOUROU_DIR, path.basename(file)));
+      const baseName = path.basename(file);
+      if (!/\.(dll|so(?:\.\d+)*|dylib)$/i.test(baseName)) continue;
+
+      // OpenSSL providers (notably legacy) must keep their module directory.
+      const isProvider = file.includes(`${path.sep}ossl-modules${path.sep}`);
+      const destinationDir = isProvider ? path.join(LIBGOUROU_DIR, 'ossl-modules') : LIBGOUROU_DIR;
+      fs.mkdirSync(destinationDir, { recursive: true });
+      fs.copyFileSync(file, path.join(destinationDir, baseName));
     }
 
     // Windows libgourou (MSYS libcurl) needs an explicit CA bundle because its

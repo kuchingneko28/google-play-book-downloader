@@ -70,6 +70,10 @@ Adobe moved ebook services to ByteBooks. Older Adobe ID accounts are no longer a
 
 Google limits devices per Adobe identity. Reuse the existing `~/.config/adept`; do not create a new anonymous activation for every run.
 
+**`OpenSSL legacy provider not available`**
+
+Bundles before v2.3.2 did not include OpenSSL's legacy provider. Use a current release bundle, or point `OPENSSL_MODULES` at a directory containing `legacy.so` (Linux) / `legacy.dll` (Windows) that matches the bundled OpenSSL version.
+
 **HTTP 429**
 
 Google throttles ACSM fulfillment without Google cookies. Run `bun run setup` to build the cookie hook, or use a release bundle. Optional retries:
