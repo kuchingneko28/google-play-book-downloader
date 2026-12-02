@@ -32,7 +32,7 @@ export async function metadataCommand(input?: string): Promise<MetadataResult> {
   return {
     bookId: result.book.bookId,
     title: result.book.metadata.title,
-    directory: paths.outputDir,
+    directory: result.outputDir ?? paths.outputDir,
   };
 }
 

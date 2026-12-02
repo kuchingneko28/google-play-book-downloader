@@ -8,15 +8,17 @@ Direct publisher files and reader reconstruction do not need any of this.
 
 Download `playbook-linux-x64.zip` or `playbook-windows-x64.zip` from the latest release. Each bundle contains `playbook`, `libgourou/`, and its runtime libraries; the Linux bundle also includes the cookie hook. Extract it and run `playbook` / `playbook.exe`.
 
-Activate Adobe DRM once:
+Activate Adobe DRM once. Anonymous activation is the most reliable option:
 
 ```bash
 # Linux
-./libgourou/adept_activate -u <AdobeID> --output-dir "$HOME/.config/adept"
+./libgourou/adept_activate --anonymous --random-serial --output-dir "$HOME/.config/adept"
 
 # Windows
-libgourou\adept_activate.exe -u <AdobeID> --output-dir "%USERPROFILE%\.config\adept"
+libgourou\adept_activate.exe --anonymous --random-serial --output-dir "%USERPROFILE%\.config\adept"
 ```
+
+If you have a supported Adobe ID, `-u <AdobeID>` can be used instead of `--anonymous --random-serial`.
 
 Then download normally:
 
@@ -38,8 +40,10 @@ If you prefer a system package or a custom build:
 Activate once:
 
 ```bash
-./bin/libgourou/adept_activate -u <AdobeID> --output-dir "$HOME/.config/adept"
+./bin/libgourou/adept_activate --anonymous --random-serial --output-dir "$HOME/.config/adept"
 ```
+
+If libgourou is already on your `PATH`, use `adept_activate` instead of the local path.
 
 ## How it works
 
@@ -50,16 +54,16 @@ Activate once:
 
 The tool passes Google cookies to `acsmdownloader` through `ADEPT_COOKIE_FILE`. Linux source installs also build `libadeptcookie.so` so unpatched libgourou binaries load those cookies. This avoids Google's HTTP 429 throttling.
 
-If decryption is unavailable or fails, only the small `.acsm` license is kept so it can be opened in Adobe Digital Editions.
+If decryption is unavailable or fails, the small `.acsm` license is kept. It is not a standalone ebook; it needs an Adobe Digital Editions installation that can open it, normally the same Adobe activation used here.
 
 ## Troubleshooting
 
 **`E_AUTH_FAILED ... User does not exist`**
 
-Adobe moved ebook services to ByteBooks. Older Adobe ID accounts are no longer accepted by `adept_activate`. Use an anonymous activation instead:
+Adobe moved ebook services to ByteBooks. Older Adobe ID accounts are no longer accepted by `adept_activate`. Use an anonymous activation instead (`./libgourou/adept_activate` in a release bundle, `./bin/libgourou/adept_activate` in a source checkout):
 
 ```bash
-adept_activate --anonymous --random-serial --output-dir "$HOME/.config/adept"
+./libgourou/adept_activate --anonymous --random-serial --output-dir "$HOME/.config/adept"
 ```
 
 **`E_GOOGLE_DEVICE_LIMIT_REACHED`**
@@ -78,10 +82,10 @@ PLAYBOOK_ACSM_RETRIES=2 playbook download <book-id>
 
 | Variable | Description |
 | --- | --- |
-| `LIBGOUROU_URL` | Release archive or direct binary URL used by `bun run setup` |
+| `LIBGOUROU_URL` | Release archive URL used by `bun run setup` |
 | `ADEPT_REMOVE_PATH` | Path to `adept_remove` |
 | `ADEPT_ACTIVATE_PATH` | Path to `adept_activate` |
 | `ACSM_DOWNLOADER_PATH` | Path to `acsmdownloader` |
-| `ADEPT_COOKIE_HOOK` | Path to `libadeptcookie.so` |
-| `ADEPT_DIR` | Directory with `device.xml`, `activation.xml`, and `devicesalt` |
+| `ADEPT_COOKIE_HOOK` | Path to `libadeptcookie.so` (Linux only) |
+| `ADEPT_DIR` | Directory with `device.xml`, `activation.xml`, and `devicesalt` (supports `~`) |
 | `PLAYBOOK_ACSM_RETRIES` | Retry 429 responses (default: `0`) |

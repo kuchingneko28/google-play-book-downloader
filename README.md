@@ -3,7 +3,7 @@
 Download purchased Google Play Books as PDF or EPUB. Bun/TypeScript CLI with an interactive shelf, original-file downloads, and optional ACSM decryption.
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Version](https://img.shields.io/badge/version-2.3.0-green)
+![Version](https://img.shields.io/github/package-json/v/kuchingneko28/google-play-book-downloader)
 ![CI](https://github.com/kuchingneko28/google-play-book-downloader/actions/workflows/ci.yml/badge.svg)
 
 ## Features
@@ -19,7 +19,10 @@ Download purchased Google Play Books as PDF or EPUB. Bun/TypeScript CLI with an 
 
 - [Bun](https://bun.sh) 1.4 or newer
 - A Google account with the book in your library
+- Optional: `unzip` (Linux) and a C compiler (`cc`/`gcc`) for `bun run setup`
 - Optional: libgourou for ACSM books
+
+Release bundles are built for **Linux x64** and **Windows x64**. Source installs work anywhere Bun runs; automatic libgourou installation is supported on Linux and Windows.
 
 ## Quick start
 
@@ -29,6 +32,8 @@ From source:
 git clone https://github.com/kuchingneko28/google-play-book-downloader.git
 cd google-play-book-downloader
 bun install
+# optional: build the binary and install libgourou for ACSM books
+bun run setup
 # add cookies.txt (see Cookies below)
 bun run start doctor
 bun run start shelf
@@ -43,11 +48,13 @@ Extract and run `./playbook` or `playbook.exe`. For ACSM books, activate libgour
 
 ```bash
 # Linux
-./libgourou/adept_activate -u <AdobeID> --output-dir "$HOME/.config/adept"
+./libgourou/adept_activate --anonymous --random-serial --output-dir "$HOME/.config/adept"
 
 # Windows
-libgourou\adept_activate.exe -u <AdobeID> --output-dir "%USERPROFILE%\.config\adept"
+libgourou\adept_activate.exe --anonymous --random-serial --output-dir "%USERPROFILE%\.config\adept"
 ```
+
+Older Adobe IDs can also work with `-u <AdobeID>` in place of `--anonymous --random-serial`; see [docs/acsm.md](docs/acsm.md) if activation fails.
 
 See [docs/acsm.md](docs/acsm.md) for details.
 
@@ -133,16 +140,22 @@ Download options:
 
 ## Environment
 
-Copy `.env.example` for all options. Common ones:
+Copy `.env.example` for all options. Cookies are resolved in this order: `--cookies` / `PLAYBOOK_COOKIES` → `GOOGLE_COOKIES` → `GOOGLE_COOKIES_PATH` → `./cookies.txt`.
 
 | Variable | Description |
 | --- | --- |
 | `PLAYBOOK_COOKIES` | Cookies file path or raw header |
+| `GOOGLE_COOKIES` | Raw cookie header |
+| `GOOGLE_COOKIES_PATH` | Cookies file path |
 | `PLAYBOOK_OUTPUT_DIR` | Download directory |
 | `PLAYBOOK_TEMP_DIR` | Temp directory |
 | `PLAYBOOK_FORMAT` | Default format |
 | `PLAYBOOK_CONCURRENCY` | Default concurrency |
 | `PLAYBOOK_PACE` | Default request delay |
+| `PLAYBOOK_NO_INPUT` | Force non-interactive mode |
+| `PLAYBOOK_AUTHUSER` | Google account index for the library API (default `0`) |
+
+Advanced: `PLAYBOOK_LIBRARY_API_HOST` and `PLAYBOOK_LIBRARY_API_KEY` override the private library endpoint, and the `ADEPT_*` variables are listed in [docs/acsm.md](docs/acsm.md#environment-variables).
 
 ## Output
 
@@ -154,7 +167,9 @@ downloads/
     └── Book Title.pdf.acsm   # only when decryption is unavailable
 ```
 
-Direct publisher files are saved untouched. ACSM books are decrypted when libgourou is available; otherwise only the `.acsm` license is kept. Reader-only books need `--rebuild`.
+Direct publisher files are saved untouched. ACSM books are decrypted when libgourou is available; otherwise only the `.acsm` license is kept. A kept license is not a standalone book: it needs an Adobe Digital Editions installation that can open it (normally the same Adobe activation). Reader-only books need `--rebuild`.
+
+Release downloads include `SHA256SUMS.txt`; verify with `sha256sum -c SHA256SUMS.txt` after downloading all four archives.
 
 ## ACSM / libgourou
 
@@ -172,7 +187,7 @@ bun run build          # bin/playbook
 bun run build:all      # Linux + Windows binaries in dist/
 ```
 
-Tests run offline and never call Google.
+Tests run offline and never call Google. Release steps are in [RELEASING.md](RELEASING.md).
 
 ## Disclaimer
 

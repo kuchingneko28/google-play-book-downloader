@@ -7,10 +7,10 @@
  *  - json:  machine-readable, one JSON object per line on stderr.
  */
 
-export type OutputMode = 'human' | 'plain' | 'json';
+export type TerminalMode = 'human' | 'plain' | 'json';
 
 interface TerminalState {
-  mode: OutputMode;
+  mode: TerminalMode;
   color: boolean;
   /** True when prompts are safe to show. */
   interactive: boolean;
@@ -42,7 +42,7 @@ const state: TerminalState = {
 };
 
 export interface TerminalOptions {
-  mode?: OutputMode;
+  mode?: TerminalMode;
   color?: boolean;
   interactive?: boolean;
   quiet?: boolean;
@@ -84,10 +84,6 @@ export function isHuman(): boolean {
   return state.mode === 'human';
 }
 
-export function isPlain(): boolean {
-  return state.mode === 'plain';
-}
-
 export function isQuiet(): boolean {
   return state.quiet;
 }
@@ -103,12 +99,10 @@ function wrap(code: string, text: string): string {
 /** ANSI styles that disappear when color is disabled. */
 export const style = {
   dim: (text: string) => wrap('2', text),
-  bold: (text: string) => wrap('1', text),
   red: (text: string) => wrap('31', text),
   green: (text: string) => wrap('32', text),
   yellow: (text: string) => wrap('33', text),
   blue: (text: string) => wrap('34', text),
-  magenta: (text: string) => wrap('35', text),
   cyan: (text: string) => wrap('36', text),
   gray: (text: string) => wrap('90', text),
 };

@@ -11,24 +11,16 @@ import { delay } from '../utils/async';
 export interface FetchRetryOptions extends RequestInit {
   maxRetries?: number;
   timeoutMs?: number;
-  initialDelayMs?: number;
-  maxDelayMs?: number;
-  retryOnStatus?: number[];
 }
 
-const DEFAULT_RETRYABLE_STATUS = [408, 429, 500, 502, 503, 504];
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const DEFAULT_TIMEOUT_MS = 30_000;
+const INITIAL_DELAY_MS = 1000;
+const MAX_DELAY_MS = 10_000;
 const log = logger.scope('http');
 
 export async function fetchWithRetry(url: string, options: FetchRetryOptions = {}): Promise<Response> {
-  const {
-    maxRetries = 3,
-    timeoutMs = DEFAULT_TIMEOUT_MS,
-    initialDelayMs = 1000,
-    maxDelayMs = 10_000,
-    retryOnStatus = DEFAULT_RETRYABLE_STATUS,
-    ...init
-  } = options;
+  const { maxRetries = 3, timeoutMs = DEFAULT_TIMEOUT_MS, ...init } = options;
 
   let lastError: Error | undefined;
 
@@ -38,7 +30,7 @@ export async function fetchWithRetry(url: string, options: FetchRetryOptions = {
       const signal = init.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal;
       const response = await fetch(url, { ...init, signal });
 
-      if (response.ok || !retryOnStatus.includes(response.status)) {
+      if (response.ok || !RETRYABLE_STATUS.has(response.status)) {
         return response;
       }
 
@@ -51,8 +43,11 @@ export async function fetchWithRetry(url: string, options: FetchRetryOptions = {
         `Request failed with HTTP ${response.status}; retrying (attempt ${attempt + 1}/${maxRetries + 1})`,
       );
 
+      // Release the failed response body before sleeping and retrying.
+      await response.body?.cancel().catch(() => {});
+
       const retryAfterHeader = response.headers.get('retry-after');
-      let waitMs = initialDelayMs * Math.pow(2, attempt);
+      let waitMs = INITIAL_DELAY_MS * Math.pow(2, attempt);
 
       if (retryAfterHeader) {
         const seconds = parseInt(retryAfterHeader, 10);
@@ -61,13 +56,13 @@ export async function fetchWithRetry(url: string, options: FetchRetryOptions = {
 
       // Jitter avoids a thundering herd when several downloads retry together.
       const jitter = Math.random() * 200;
-      await delay(Math.min(waitMs + jitter, maxDelayMs));
+      await delay(Math.min(waitMs + jitter, MAX_DELAY_MS));
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));
       if (attempt === maxRetries) throw lastError;
 
       log.debug(`Request error: ${lastError.message}; retrying (attempt ${attempt + 1}/${maxRetries + 1})`);
-      await delay(Math.min(initialDelayMs * Math.pow(2, attempt) + Math.random() * 200, maxDelayMs));
+      await delay(Math.min(INITIAL_DELAY_MS * Math.pow(2, attempt) + Math.random() * 200, MAX_DELAY_MS));
     }
   }
 

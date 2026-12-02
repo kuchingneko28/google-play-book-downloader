@@ -4,8 +4,7 @@ import type { NormalizedMetadata } from '../../api/types';
 import { isVerbose, logger } from '../../ui';
 import { formatBytes } from '../../ui/progress';
 import { formatDuration } from '../../utils/format';
-import { sanitizeFilename } from '../../utils/paths';
-import { writeMetadataFile, writeTocFile } from '../artifacts';
+import { bookDirectory, bookDirectoryName, writeMetadataFile, writeTocFile } from '../artifacts';
 import type { BookContext } from '../book';
 import { metadataLine } from '../metadata';
 
@@ -42,8 +41,8 @@ export abstract class BaseDownloader {
     this.metadata = book.metadata;
     this.bookTempDir = path.join(options.tempDir, book.bookId);
 
-    const safeTitle = sanitizeFilename(this.metadata.title) || 'Untitled';
-    this.bookOutputDir = path.join(options.outputDir, safeTitle);
+    const safeTitle = bookDirectoryName(this.metadata.title);
+    this.bookOutputDir = bookDirectory(options.outputDir, this.metadata.title);
     this.outputPath = path.join(this.bookOutputDir, `${safeTitle}.${this.extension}`);
   }
 

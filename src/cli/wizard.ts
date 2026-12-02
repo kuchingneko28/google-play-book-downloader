@@ -46,14 +46,16 @@ export async function runWizard(initial: {
     initial.format ?? 'auto',
   );
 
+  const initialConcurrency = [1, 2, 4].includes(initial.concurrency ?? 2) ? (initial.concurrency ?? 2) : 2;
+
   const concurrencyAnswer = await promptSelect<string>(
     'Concurrency:',
     [
-      { value: '3', label: '3 (balanced)' },
-      { value: '5', label: '5 (fast, may hit rate limits)' },
+      { value: '2', label: '2 (balanced)' },
+      { value: '4', label: '4 (fast, may hit rate limits)' },
       { value: '1', label: '1 (sequential, safest)' },
     ],
-    String(initial.concurrency ?? 3),
+    String(initialConcurrency),
   );
 
   return {

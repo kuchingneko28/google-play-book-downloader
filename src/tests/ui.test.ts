@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { redact } from '../ui/logger';
-import { formatBytes, formatRate } from '../ui/progress';
+import { formatBytes } from '../ui/progress';
 
 describe('log redaction', () => {
   it('redacts bearer tokens', () => {
@@ -30,9 +30,5 @@ describe('byte formatting', () => {
     expect(formatBytes(512)).toBe('512 B');
     expect(formatBytes(1536)).toBe('1.5 KB');
     expect(formatBytes(1048576)).toBe('1.0 MB');
-  });
-
-  it('formats transfer rates', () => {
-    expect(formatRate(2048)).toBe('2.0 KB/s');
   });
 });

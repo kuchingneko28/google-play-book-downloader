@@ -22,7 +22,7 @@ export function printShelfList(books: ShelfRow[]): void {
   const lines = books.map((book, index) => {
     const author = book.author ? ` — ${book.author}` : '';
     const year = book.publishedAt?.slice(0, 4);
-    const meta = [year, book.preview === 'preview' ? 'preview' : '', book.download]
+    const meta = [year, book.preview && book.preview !== 'full' ? book.preview : '', book.download]
       .filter(Boolean)
       .join(' · ');
     const suffix = meta ? ` ${style.dim(`(${meta})`)}` : '';

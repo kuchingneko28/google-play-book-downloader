@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AppError, CancelledError } from '../ui/errors';
+import { expandHome } from './paths';
 
 function binaryNames(name: string): string[] {
   return process.platform === 'win32' ? [`${name}.exe`, name] : [name];
@@ -39,10 +40,15 @@ function findBinary(name: string): string | null {
   return null;
 }
 
+function existingPath(input: string): string | null {
+  const expanded = expandHome(input);
+  return fs.existsSync(expanded) ? expanded : null;
+}
+
 /** Find libgourou's `adept_remove` tool. */
 export function findAdeptRemove(): string | null {
   const configured = process.env.ADEPT_REMOVE_PATH;
-  if (configured) return fs.existsSync(configured) ? configured : null;
+  if (configured) return existingPath(configured);
 
   return findBinary('adept_remove');
 }
@@ -50,7 +56,7 @@ export function findAdeptRemove(): string | null {
 /** Find libgourou's `adept_activate` tool. */
 export function findAdeptActivate(): string | null {
   const configured = process.env.ADEPT_ACTIVATE_PATH;
-  if (configured) return fs.existsSync(configured) ? configured : null;
+  if (configured) return existingPath(configured);
 
   return findBinary('adept_activate');
 }
@@ -58,7 +64,7 @@ export function findAdeptActivate(): string | null {
 /** Find libgourou's `acsmdownloader` tool. */
 export function findAcsmDownloader(): string | null {
   const configured = process.env.ACSM_DOWNLOADER_PATH;
-  if (configured) return fs.existsSync(configured) ? configured : null;
+  if (configured) return existingPath(configured);
 
   return findBinary('acsmdownloader');
 }
@@ -66,7 +72,7 @@ export function findAcsmDownloader(): string | null {
 /** Find the libcurl cookie hook used to give acsmdownloader Google cookies. */
 export function findCookieHook(): string | null {
   const configured = process.env.ADEPT_COOKIE_HOOK;
-  if (configured) return fs.existsSync(configured) ? configured : null;
+  if (configured) return existingPath(configured);
 
   for (const directory of localLibgourouDirs()) {
     const candidate = path.join(directory, 'libadeptcookie.so');
@@ -85,7 +91,10 @@ function hasAdeptFiles(directory: string): boolean {
 /** Find an activated `.adept` directory. */
 export function findAdeptDir(): string | null {
   const configured = process.env.ADEPT_DIR;
-  if (configured) return hasAdeptFiles(configured) ? configured : null;
+  if (configured) {
+    const expanded = expandHome(configured);
+    return hasAdeptFiles(expanded) ? expanded : null;
+  }
 
   const candidates = [
     path.resolve(process.cwd(), 'bin', 'libgourou', '.adept'),

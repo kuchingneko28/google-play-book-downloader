@@ -1,6 +1,6 @@
 {
   "name": "google-play-book-downloader",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "A CLI tool to download purchased Google Play Books as PDF or EPUB using Bun and TypeScript.",
   "type": "module",
   "bin": {
@@ -43,7 +43,7 @@
     "bun": ">=1.4.0"
   },
   "dependencies": {
-    "@clack/prompts": "^1.7.0",
+    "@clack/prompts": "^1.9.0",
     "archiver": "^6.0.1",
     "cac": "^7.0.0",
     "pdf-lib": "^1.17.1"

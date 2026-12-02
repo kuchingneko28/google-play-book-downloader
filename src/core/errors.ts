@@ -44,12 +44,6 @@ export class DecryptionError extends DownloaderError {
   }
 }
 
-export class ManifestError extends DownloaderError {
-  constructor(message: string) {
-    super(message, { code: 'MANIFEST_ERROR' });
-  }
-}
-
 export class FormatUnsupportedError extends DownloaderError {
   constructor(format: 'pdf' | 'epub', reason?: string) {
     const detail = reason ? ` (${reason})` : '';

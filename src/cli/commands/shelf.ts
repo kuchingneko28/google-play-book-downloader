@@ -31,7 +31,8 @@ function downloadStatus(book: LibraryBook): string {
 
 function bookLabel(book: LibraryBook): string {
   const author = book.author || 'Unknown author';
-  const preview = book.preview === 'preview' ? ' [preview]' : '';
+  const preview =
+    book.preview === 'noview' ? ' [unavailable]' : book.preview === 'preview' ? ' [preview]' : '';
   return `${book.title} — ${author}${preview} [${downloadStatus(book)}]`;
 }
 

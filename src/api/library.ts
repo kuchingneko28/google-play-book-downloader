@@ -63,7 +63,7 @@ function formatFromDownload(type: unknown, url: string): BookFormat | undefined 
 }
 
 /** Parse the publisher download links from volume-overview field 5. */
-export function parseDownloads(item: unknown): LibraryDownload[] {
+function parseDownloads(item: unknown): LibraryDownload[] {
   const info = asArray(item);
   const groups = asArray(info[9]);
   const byFormat = new Map<BookFormat, LibraryDownload>();
@@ -227,7 +227,7 @@ export async function fetchVolumeOverview(
 ): Promise<LibraryBook | undefined> {
   const payload = await libraryRequest(cookieHeader, LIBRARY_OVERVIEW_PATH, [null, [bookId]]);
   const books = parseLibraryItems(payload);
-  return books.find((book) => book.id === bookId) ?? books[0];
+  return books.find((book) => book.id === bookId);
 }
 
 /** Used by doctor to explain a missing hash without hitting the API. */

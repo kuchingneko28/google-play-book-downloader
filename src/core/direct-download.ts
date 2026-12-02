@@ -7,8 +7,7 @@ import type { GoogleBookMetadata } from '../api/types';
 import { logger, spinner } from '../ui';
 import { formatBytes } from '../ui/progress';
 import { formatDuration } from '../utils/format';
-import { sanitizeFilename } from '../utils/paths';
-import { writeMetadataFile } from './artifacts';
+import { bookDirectory, bookDirectoryName, writeMetadataFile } from './artifacts';
 import { DownloaderError } from './errors';
 
 export interface DirectDownloadOptions {
@@ -41,8 +40,8 @@ export function libraryMetadata(book: LibraryBook): GoogleBookMetadata {
  */
 export async function downloadDirectFile(options: DirectDownloadOptions): Promise<string> {
   const { book, download } = options;
-  const title = sanitizeFilename(book.title) || book.id;
-  const directory = path.join(options.outputDir, title);
+  const title = bookDirectoryName(book.title, book.id);
+  const directory = bookDirectory(options.outputDir, book.title, book.id);
   const outputPath = path.join(directory, `${title}.${download.format}`);
 
   if (fs.existsSync(outputPath) && !options.overwrite) {

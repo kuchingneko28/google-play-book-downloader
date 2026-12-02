@@ -9,8 +9,7 @@ import type { Progress } from '../ui/progress';
 import { delay } from '../utils/async';
 import { findCookieHook, fulfillAcsm, hasAdobeDrmBackend, removeAdobeDrm } from '../utils/adobe';
 import { writeNetscapeCookieFile } from '../utils/cookie';
-import { sanitizeFilename } from '../utils/paths';
-import { writeMetadataFile } from './artifacts';
+import { bookDirectory, bookDirectoryName, writeMetadataFile } from './artifacts';
 import { libraryMetadata } from './direct-download';
 import { DownloaderError } from './errors';
 
@@ -123,7 +122,6 @@ async function fulfillWithRetry(
   env?: NodeJS.ProcessEnv,
 ): Promise<void> {
   const retryCount = Math.max(0, Number.parseInt(process.env.PLAYBOOK_ACSM_RETRIES ?? '0', 10) || 0);
-  const retryDelays = [5_000, 15_000, 30_000].slice(0, retryCount);
 
   const onLine = (line: string): void => {
     if (line.startsWith('Send request to ')) {
@@ -137,16 +135,16 @@ async function fulfillWithRetry(
     }
   };
 
-  for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+  for (let attempt = 0; attempt <= retryCount; attempt++) {
     try {
       await fulfillAcsm(acsmPath, outputDir, outputFile, onLine, env);
       return;
     } catch (error) {
       const details = describeError(error);
       const text = `${details.message} ${details.hint ?? ''}`;
-      if (!text.includes('429') || attempt === retryDelays.length) throw error;
+      if (!text.includes('429') || attempt === retryCount) throw error;
 
-      const waitMs = retryDelays[attempt];
+      const waitMs = Math.min(30_000, 5_000 * 2 ** attempt);
       progress.message(`Adobe fulfillment is rate-limited; retrying in ${Math.round(waitMs / 1000)}s...`);
       await delay(waitMs);
     }
@@ -182,8 +180,8 @@ export async function downloadAcsmFiles(options: AcsmDownloadOptions): Promise<A
     );
   }
 
-  const title = sanitizeFilename(book.title) || book.id;
-  const directory = path.join(options.outputDir, title);
+  const title = bookDirectoryName(book.title, book.id);
+  const directory = bookDirectory(options.outputDir, book.title, book.id);
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'playbook-acsm-'));
   fs.mkdirSync(directory, { recursive: true });
 

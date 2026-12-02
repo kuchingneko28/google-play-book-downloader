@@ -75,7 +75,10 @@ describe('findAdeptDir', () => {
 });
 
 describe('removeAdobeDrm', () => {
-  it('runs adept_remove with output and input paths', async () => {
+  // These tests use a POSIX shell script as the mock binary.
+  const posixIt = process.platform === 'win32' ? it.skip : it;
+
+  posixIt('runs adept_remove with output and input paths', async () => {
     const directory = tempDir();
     const input = path.join(directory, 'book.pdf.encrypted');
     const output = path.join(directory, 'book.pdf');
@@ -87,7 +90,7 @@ describe('removeAdobeDrm', () => {
     expect(fs.readFileSync(output, 'utf-8')).toBe('encrypted bytes');
   });
 
-  it('throws when adobe removal fails', async () => {
+  posixIt('throws when adobe removal fails', async () => {
     const directory = tempDir();
     const input = path.join(directory, 'book.pdf.encrypted');
     const output = path.join(directory, 'book.pdf');

@@ -24,10 +24,6 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
-export function formatRate(bytesPerSecond: number): string {
-  return `${formatBytes(bytesPerSecond)}/s`;
-}
-
 /**
  * Spinner that becomes line-based output when stdout is not a TTY (logs/CI),
  * avoiding hundreds of redraw frames in captured output.

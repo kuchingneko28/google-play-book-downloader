@@ -5,7 +5,7 @@
 
 export type BookFormat = 'pdf' | 'epub';
 export type RequestedFormat = BookFormat | 'auto';
-export type OutputMode = 'download' | 'info' | 'metadata';
+export type RunMode = 'download' | 'info' | 'metadata';
 
 export interface GoogleBookMetadata {
   title?: string;

@@ -26,12 +26,7 @@ export interface TextPromptOptions {
 
 export async function promptText(message: string, options: TextPromptOptions = {}): Promise<string> {
   requireInteractive('This prompt');
-  return ensureValue(await clack.text({ message, ...options }));
-}
-
-export async function promptPassword(message: string): Promise<string> {
-  requireInteractive('This prompt');
-  return ensureValue(await clack.password({ message }));
+  return ensureValue<string>(await clack.text({ message, ...options }));
 }
 
 export async function promptSelect<Value>(
@@ -40,9 +35,5 @@ export async function promptSelect<Value>(
   initialValue?: Value,
 ): Promise<Value> {
   requireInteractive('This prompt');
-  return ensureValue(await clack.select({ message, options, initialValue }));
-}
-
-export function cancel(message = 'Operation cancelled.'): void {
-  clack.cancel(message);
+  return ensureValue<Value>(await clack.select({ message, options, initialValue }));
 }

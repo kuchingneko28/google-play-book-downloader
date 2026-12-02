@@ -1,11 +1,9 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { PlayBooksClient } from '../api/client';
-import type { BookFormat, OutputMode, RequestedFormat } from '../api/types';
+import type { BookFormat, RequestedFormat, RunMode } from '../api/types';
 import { isJson, logger, withSpinner } from '../ui';
 import { getCookieHeader, resolveCookieSource } from '../utils/cookie';
-import { sanitizeFilename } from '../utils/paths';
-import { writeMetadataFile, writeTocFile } from './artifacts';
+import { bookDirectory, writeMetadataFile, writeTocFile } from './artifacts';
 import { BookContext } from './book';
 import type { DownloaderOptions } from './downloader/base';
 import { EpubDownloader } from './downloader/epub';
@@ -16,7 +14,7 @@ import { metadataLine } from './metadata';
 export interface RunSettings {
   bookId: string;
   format: RequestedFormat;
-  mode: OutputMode;
+  mode: RunMode;
   cookies?: string;
   outputDir: string;
   tempDir: string;
@@ -30,6 +28,8 @@ export interface RunResult {
   book: BookContext;
   format: BookFormat;
   outputPath?: string;
+  /** Directory written in metadata mode. */
+  outputDir?: string;
 }
 
 /**
@@ -57,8 +57,8 @@ export async function runBook(settings: RunSettings): Promise<RunResult> {
   }
 
   if (settings.mode === 'metadata') {
-    saveArtifacts(book, settings.outputDir);
-    return { book, format };
+    const outputDir = saveArtifacts(book, settings.outputDir);
+    return { book, format, outputDir };
   }
 
   const downloaderOptions: DownloaderOptions = {
@@ -106,9 +106,9 @@ export function printBookInfo(book: BookContext, format: BookFormat): void {
   logger.kv('Detected', format.toUpperCase());
 }
 
-function saveArtifacts(book: BookContext, outputRoot: string): void {
+function saveArtifacts(book: BookContext, outputRoot: string): string {
   const metadata = book.metadata;
-  const directory = path.join(outputRoot, sanitizeFilename(metadata.title) || 'Untitled');
+  const directory = bookDirectory(outputRoot, metadata.title);
   fs.mkdirSync(directory, { recursive: true });
 
   const metadataPath = writeMetadataFile(directory, metadata.title, book.manifest.metadata);
@@ -120,9 +120,13 @@ function saveArtifacts(book: BookContext, outputRoot: string): void {
   } else {
     logger.warn('No table of contents was found in the reader page.');
   }
+
+  return directory;
 }
 
 function warnAboutCookiePermissions(cookies?: string): void {
+  if (process.platform === 'win32') return;
+
   const source = resolveCookieSource(cookies);
   if (source.kind !== 'file' || !fs.existsSync(source.value)) return;
 

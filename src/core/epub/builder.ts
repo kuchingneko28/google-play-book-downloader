@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import archiver from 'archiver';
+import { normalizeDate } from '../metadata';
 
 export interface EpubBookMetadata {
   title: string;
@@ -55,15 +56,6 @@ export function escapeXml(value: unknown): string {
   });
 }
 
-function formatDate(value: string): string {
-  const normalized = value?.trim().replace(/[./]/g, '-');
-  const match = normalized?.match(/^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?/);
-  if (!match) return new Date().getFullYear().toString();
-
-  const [, year, month, day] = match;
-  return [year, month?.padStart(2, '0'), day?.padStart(2, '0')].filter(Boolean).join('-');
-}
-
 function modifiedTimestamp(): string {
   return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
@@ -110,6 +102,7 @@ export function buildEpub(
   const direction = metadata.direction === 'rtl' ? 'rtl' : 'ltr';
   const layout = metadata.layout ?? 'reflowable';
   const identifier = metadata.volumeId ? `urn:google-play:${metadata.volumeId}` : `urn:uuid:${randomUUID()}`;
+  const publicationDate = normalizeDate(metadata.publishedAt) || String(new Date().getFullYear());
 
   const uniqueImages = [...new Map(images.map((image) => [image.href, image])).values()];
 
@@ -165,7 +158,7 @@ export function buildEpub(
       .map((author, index) => `<dc:creator id="creator-${index + 1}">${escapeXml(author)}</dc:creator>`)
       .join('\n    ')}
     <dc:publisher>${escapeXml(metadata.publisher)}</dc:publisher>
-    <dc:date>${escapeXml(formatDate(metadata.publishedAt))}</dc:date>
+    <dc:date>${escapeXml(publicationDate)}</dc:date>
     <dc:language>${escapeXml(language)}</dc:language>
     <dc:source>urn:google-play:${escapeXml(metadata.volumeId)}</dc:source>
     <meta property="dcterms:modified">${modifiedTimestamp()}</meta>

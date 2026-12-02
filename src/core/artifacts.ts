@@ -4,6 +4,16 @@ import type { GoogleBookMetadata, GoogleBookTocEntry } from '../api/types';
 import { sanitizeFilename } from '../utils/paths';
 import { unescapeHtml } from '../utils/text';
 
+/** Sanitized book folder name, with a fallback when the title is unusable. */
+export function bookDirectoryName(title: string, fallback = 'Untitled'): string {
+  return sanitizeFilename(title) || fallback;
+}
+
+/** Folder holding one book's output files. */
+export function bookDirectory(outputRoot: string, title: string, fallback = 'Untitled'): string {
+  return path.join(outputRoot, bookDirectoryName(title, fallback));
+}
+
 /** Writes the raw manifest metadata next to the downloaded book. */
 export function writeMetadataFile(
   directory: string,
