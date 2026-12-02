@@ -289,7 +289,7 @@ export async function downloadAcsmFiles(options: AcsmDownloadOptions): Promise<A
     logger.hint(
       canDecrypt
         ? 'ACSM fulfillment did not complete. Check your cookies and try again later; finished formats are skipped.'
-        : 'Install libgourou (acsmdownloader + adept_remove) and run adept_activate to decrypt automatically, or open the .acsm license in Adobe Digital Editions.',
+        : 'Install libgourou (acsmdownloader + adept_remove) and run adept_activate to decrypt automatically, or keep the .acsm license for Adobe Digital Editions with the same activation.',
     );
   }
 
