@@ -44,9 +44,13 @@ bun run start shelf
 Download `playbook-linux-x64.zip` or `playbook-windows-x64.zip` from [Releases](https://github.com/kuchingneko28/google-play-book-downloader/releases/latest), then extract and run:
 
 ```bash
+# Linux
 ./playbook doctor
 ./playbook shelf
-# Windows: playbook.exe doctor
+
+# Windows
+playbook.exe doctor
+playbook.exe shelf
 ```
 
 For ACSM books, activate libgourou once:
