@@ -164,19 +164,18 @@ export class PdfDownloader extends BaseDownloader {
     for (const imagePath of imagePaths) {
       try {
         const bytes = fs.readFileSync(imagePath);
-        const kind = detectImageKind(bytes);
-        if (!kind) {
+        const info = imageInfo(bytes);
+        if (!info) {
           logger.warn(`Skipping unsupported image: ${path.basename(imagePath)}`);
           continue;
         }
 
-        const image = kind === 'png' ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes);
+        const image = info.kind === 'png' ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes);
 
         // Keep the page at the image's intended physical size. Placing the
         // pixels at 1pt each (72 DPI) stretches a 2500px scan across ~35in
         // and makes prints look soft.
-        const info = imageInfo(bytes);
-        const { width, height } = pageSizeInPoints(image.width, image.height, info?.dpiX);
+        const { width, height } = pageSizeInPoints(image.width, image.height, info.dpiX);
 
         const page = pdf.addPage([width, height]);
         page.drawImage(image, { x: 0, y: 0, width, height });
@@ -200,14 +199,4 @@ export class PdfDownloader extends BaseDownloader {
     await Bun.write(this.outputPath, await pdf.save());
     progress.stop(`PDF assembled (${embedded} pages)`);
   }
-}
-
-function detectImageKind(bytes: Buffer): 'png' | 'jpg' | null {
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
-    return 'png';
-  }
-  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8) {
-    return 'jpg';
-  }
-  return null;
 }
