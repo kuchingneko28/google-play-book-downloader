@@ -1,3 +1,5 @@
+import { isWindowsReservedName } from './paths';
+
 export function unescapeHtml(text: string): string {
   return text
     .replace(/&#(\d+);/g, (_, decimal) => String.fromCharCode(decimal))
@@ -80,5 +82,7 @@ export function slugifyId(input: string, fallback: string): string {
     .slice(0, 64);
 
   if (!slug) return fallback;
-  return /^[a-z]/.test(slug) ? slug : `c-${slug}`;
+
+  const safe = isWindowsReservedName(slug) ? `c-${slug}` : slug;
+  return /^[a-z]/.test(safe) ? safe : `c-${safe}`;
 }

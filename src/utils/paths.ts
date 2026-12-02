@@ -7,6 +7,11 @@ const INVALID_CHARS = /[<>:"/\\|?*\u0000-\u001F]/g;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 const MAX_BYTES = 180;
 
+/** True for names Windows refuses even with an extension, e.g. `CON`. */
+export function isWindowsReservedName(name: string): boolean {
+  return WINDOWS_RESERVED.test(name);
+}
+
 /**
  * Make a title safe for a filename while keeping readable Unicode text.
  * Invalid path characters become spaces; trailing dots/spaces are removed.
@@ -20,7 +25,7 @@ export function sanitizeFilename(name: string): string {
     .replace(/^[. ]+|[. ]+$/g, '');
 
   if (!safe) return '';
-  if (WINDOWS_RESERVED.test(safe)) safe = `_${safe}`;
+  if (isWindowsReservedName(safe)) safe = `_${safe}`;
 
   let capped = '';
   for (const character of safe) {

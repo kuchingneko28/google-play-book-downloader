@@ -5,6 +5,15 @@ import { configureTerminal, isJson, logger, printJson, setQuiet, setVerbose } fr
 import packageJson from '../package.json';
 
 const cli = cac('playbook');
+
+// `playbook shelf | head` closes stdout early; treat EPIPE as a normal exit.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code === 'EPIPE') process.exit(0);
+    throw error;
+  });
+}
+
 cli.usage('<command> [options]');
 cli.option('--verbose', 'Enable verbose logging');
 cli.option('--quiet', 'Only show warnings and errors');

@@ -7,7 +7,7 @@ import type { GoogleBookMetadata } from '../api/types';
 import { logger, spinner } from '../ui';
 import { formatBytes } from '../ui/progress';
 import { formatDuration } from '../utils/format';
-import { bookDirectory, bookDirectoryName, writeMetadataFile } from './artifacts';
+import { bookDirectory, bookDirectoryName, looksLikeBookFile, writeMetadataFile } from './artifacts';
 import { DownloaderError } from './errors';
 
 export interface DirectDownloadOptions {
@@ -45,8 +45,11 @@ export async function downloadDirectFile(options: DirectDownloadOptions): Promis
   const outputPath = path.join(directory, `${title}.${download.format}`);
 
   if (fs.existsSync(outputPath) && !options.overwrite) {
-    logger.success(`Already exists: ${outputPath}`);
-    return outputPath;
+    if (looksLikeBookFile(outputPath, download.format)) {
+      logger.success(`Already exists: ${outputPath}`);
+      return outputPath;
+    }
+    logger.warn(`Ignoring incomplete file: ${outputPath}`);
   }
 
   fs.mkdirSync(directory, { recursive: true });

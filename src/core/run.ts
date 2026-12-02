@@ -81,14 +81,17 @@ export async function runBook(settings: RunSettings): Promise<RunResult> {
 
 export function resolveFormat(book: BookContext, requested: RequestedFormat): BookFormat {
   if (requested === 'auto') {
+    // Prefer the format that actually has downloadable entries.
+    if (book.segments.some((segment) => segment.link)) return 'epub';
+    if (book.pages.some((page) => page.src)) return 'pdf';
     return book.detectFormat();
   }
 
-  if (requested === 'pdf' && book.pages.length === 0) {
+  if (requested === 'pdf' && !book.pages.some((page) => page.src)) {
     throw new FormatUnsupportedError('pdf', 'no scanned pages were found in the manifest');
   }
 
-  if (requested === 'epub' && book.segments.length === 0) {
+  if (requested === 'epub' && !book.segments.some((segment) => segment.link)) {
     throw new FormatUnsupportedError('epub', 'no reflowable text segments were found in the manifest');
   }
 

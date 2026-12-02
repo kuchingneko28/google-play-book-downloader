@@ -9,6 +9,7 @@ import type { BookFormat, RequestedFormat } from '../../api/types';
 import { downloadAcsmFiles } from '../../core/acsm';
 import { getRuntimeOptions, getRuntimePaths } from '../../core/config';
 import { downloadDirectFile } from '../../core/direct-download';
+import { CookieError, HttpError } from '../../core/errors';
 import { runBook } from '../../core/run';
 import { AppError, isCancelled, isInteractive, logger } from '../../ui';
 import { parseBookId } from '../../utils/book-id';
@@ -56,6 +57,8 @@ async function loadLibraryBook(cookieHeader: string, bookId: string): Promise<Li
   try {
     return await fetchVolumeOverview(cookieHeader, bookId);
   } catch (error) {
+    if (error instanceof CookieError) throw error;
+    if (error instanceof HttpError && (error.statusCode === 401 || error.statusCode === 403)) throw error;
     logger.debug(`Library metadata check failed: ${error instanceof Error ? error.message : String(error)}`);
     return undefined;
   }

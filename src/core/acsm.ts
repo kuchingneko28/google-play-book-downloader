@@ -9,7 +9,7 @@ import type { Progress } from '../ui/progress';
 import { delay } from '../utils/async';
 import { findCookieHook, fulfillAcsm, hasAdobeDrmBackend, removeAdobeDrm } from '../utils/adobe';
 import { writeNetscapeCookieFile } from '../utils/cookie';
-import { bookDirectory, bookDirectoryName, writeMetadataFile } from './artifacts';
+import { bookDirectory, bookDirectoryName, looksLikeBookFile, writeMetadataFile } from './artifacts';
 import { libraryMetadata } from './direct-download';
 import { DownloaderError } from './errors';
 
@@ -166,11 +166,6 @@ export async function downloadAcsmFiles(options: AcsmDownloadOptions): Promise<A
 
   const canDecrypt = hasAdobeDrmBackend();
   const cookieHook = findCookieHook();
-  const cookieJar = canDecrypt ? writeNetscapeCookieFile(options.cookieHeader) : null;
-  const toolEnv: NodeJS.ProcessEnv = {
-    ...(cookieJar ? { ADEPT_COOKIE_FILE: cookieJar } : {}),
-    ...(cookieHook ? { LD_PRELOAD: cookieHook } : {}),
-  };
 
   if (canDecrypt) {
     logger.debug(
@@ -182,22 +177,34 @@ export async function downloadAcsmFiles(options: AcsmDownloadOptions): Promise<A
 
   const title = bookDirectoryName(book.title, book.id);
   const directory = bookDirectory(options.outputDir, book.title, book.id);
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'playbook-acsm-'));
   fs.mkdirSync(directory, { recursive: true });
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'playbook-acsm-'));
 
   logger.step(book.title);
   logger.info([book.author, book.publisher, book.publishedAt.slice(0, 4)].filter(Boolean).join(' · '));
 
+  let cookieJar: string | null = null;
+
   try {
+    if (canDecrypt) cookieJar = writeNetscapeCookieFile(options.cookieHeader);
+
+    const toolEnv: NodeJS.ProcessEnv = {
+      ...(cookieJar ? { ADEPT_COOKIE_FILE: cookieJar } : {}),
+      ...(cookieHook ? { LD_PRELOAD: cookieHook } : {}),
+    };
+
     for (const download of downloads) {
       const format = download.format;
       const finalPath = path.join(directory, `${title}.${format}`);
       const licensePath = path.join(directory, `${title}.${format}.acsm`);
 
       if (fs.existsSync(finalPath) && !options.overwrite) {
-        logger.success(`Already exists: ${finalPath}`);
-        result.files.push(finalPath);
-        continue;
+        if (looksLikeBookFile(finalPath, format)) {
+          logger.success(`Already exists: ${finalPath}`);
+          result.files.push(finalPath);
+          continue;
+        }
+        logger.warn(`Ignoring incomplete file: ${finalPath}`);
       }
 
       if (!canDecrypt && fs.existsSync(licensePath) && !options.overwrite) {
@@ -261,8 +268,18 @@ export async function downloadAcsmFiles(options: AcsmDownloadOptions): Promise<A
       }
     }
   } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-    if (cookieJar) fs.rmSync(cookieJar, { force: true });
+    try {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    } catch {
+      // Temporary files must never hide the original download error.
+    }
+    if (cookieJar) {
+      try {
+        fs.rmSync(cookieJar, { force: true });
+      } catch {
+        // Best-effort: the cookie file expires with the account session.
+      }
+    }
   }
 
   writeMetadataFile(directory, title, libraryMetadata(book));

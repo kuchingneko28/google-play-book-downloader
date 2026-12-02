@@ -116,6 +116,12 @@ export class EpubDownloader extends BaseDownloader {
     }
     progress.stop(`Downloaded ${chapters.length} segments`);
 
+    if (chapters.length < jobs.length) {
+      logger.warn(
+        `Downloaded ${chapters.length}/${jobs.length} segments; ${jobs.length - chapters.length} failed.`,
+      );
+    }
+
     const cover = await coverPromise;
     logger.debug(`Prepared ${chapters.length} segments and ${this.images.size} images`);
 

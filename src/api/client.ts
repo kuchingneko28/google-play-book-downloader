@@ -18,6 +18,18 @@ export interface DownloadedResource {
 
 const log = logger.scope('api');
 
+const GOOGLE_HOSTS = ['.google.com', '.googleusercontent.com', '.gstatic.com', '.googleapis.com'];
+
+/** Only Google hosts may receive the account cookie header. */
+function isGoogleHost(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === 'google.com' || GOOGLE_HOSTS.some((suffix) => host.endsWith(suffix));
+  } catch {
+    return false;
+  }
+}
+
 function absoluteUrl(url: string): string {
   if (url.startsWith('http://') || url.startsWith('https://')) return url;
   if (url.startsWith('//')) return `https:${url}`;
@@ -55,12 +67,22 @@ export class PlayBooksClient {
     return { ...this.headers };
   }
 
+  /** Copy the base headers, but never send cookies to non-Google URLs. */
+  private headersFor(url: string, extra: Record<string, string> = {}): Record<string, string> {
+    const { cookie, referer, ...rest } = this.headers;
+    return {
+      ...rest,
+      ...(isGoogleHost(url) ? { cookie, referer } : {}),
+      ...extra,
+    };
+  }
+
   /** Reader HTML containing the embedded encryption bitfield. */
   async fetchReaderHtml(bookId: string): Promise<string> {
     const url = `${PLAY_BOOKS_ORIGIN}/books/reader?id=${encodeURIComponent(bookId)}&hl=en`;
     log.debug(`Fetching reader HTML: ${url}`);
 
-    const response = await fetchWithRetry(url, { headers: this.headers });
+    const response = await fetchWithRetry(url, { headers: this.headersFor(url) });
     if (!response.ok) {
       throw new HttpError(response.status, response.statusText, url);
     }
@@ -75,7 +97,7 @@ export class PlayBooksClient {
     const url = `${PLAY_BOOKS_ORIGIN}/books/volumes/${encodeURIComponent(bookId)}/manifest?hl=en&source=ge-web-app`;
     log.debug(`Fetching manifest: ${url}`);
 
-    const response = await fetchWithRetry(url, { headers: this.headers });
+    const response = await fetchWithRetry(url, { headers: this.headersFor(url) });
     if (!response.ok) {
       throw new HttpError(response.status, response.statusText, url);
     }
@@ -105,7 +127,9 @@ export class PlayBooksClient {
 
     for (const accept of PAGE_ACCEPT_HEADERS) {
       try {
-        const response = await fetchWithRetry(url.toString(), { headers: { ...this.headers, accept } });
+        const response = await fetchWithRetry(url.toString(), {
+          headers: this.headersFor(url.toString(), { accept }),
+        });
 
         if (!response.ok) {
           lastError = new HttpError(response.status, response.statusText, url.toString());
@@ -133,7 +157,7 @@ export class PlayBooksClient {
     url.searchParams.set('enc_all', '1');
     url.searchParams.set('hl', 'en');
 
-    const response = await fetchWithRetry(url.toString(), { headers: this.headers });
+    const response = await fetchWithRetry(url.toString(), { headers: this.headersFor(url.toString()) });
     if (!response.ok) {
       throw new HttpError(response.status, response.statusText, url.toString());
     }
@@ -160,7 +184,7 @@ export class PlayBooksClient {
       )}&printsec=frontcover&img=1&zoom=${zoom}${extra}`;
 
       try {
-        const response = await fetchWithRetry(url, { headers: this.headers });
+        const response = await fetchWithRetry(url, { headers: this.headersFor(url) });
         if (!response.ok) continue;
 
         const mimeType = response.headers.get('content-type') || 'image/jpeg';
@@ -187,7 +211,7 @@ export class PlayBooksClient {
    */
   async fetchResource(url: string): Promise<DownloadedResource> {
     const cleanUrl = absoluteUrl(url.replace(/&amp;/g, '&'));
-    const response = await fetchWithRetry(cleanUrl, { headers: this.headers });
+    const response = await fetchWithRetry(cleanUrl, { headers: this.headersFor(cleanUrl) });
     if (!response.ok) {
       throw new HttpError(response.status, response.statusText, cleanUrl);
     }

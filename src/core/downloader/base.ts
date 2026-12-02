@@ -4,7 +4,13 @@ import type { NormalizedMetadata } from '../../api/types';
 import { isVerbose, logger } from '../../ui';
 import { formatBytes } from '../../ui/progress';
 import { formatDuration } from '../../utils/format';
-import { bookDirectory, bookDirectoryName, writeMetadataFile, writeTocFile } from '../artifacts';
+import {
+  bookDirectory,
+  bookDirectoryName,
+  looksLikeBookFile,
+  writeMetadataFile,
+  writeTocFile,
+} from '../artifacts';
 import type { BookContext } from '../book';
 import { metadataLine } from '../metadata';
 
@@ -52,8 +58,11 @@ export abstract class BaseDownloader {
     fs.mkdirSync(this.bookTempDir, { recursive: true });
 
     if (fs.existsSync(this.outputPath) && !this.options.overwrite) {
-      logger.success(`Already exists: ${this.outputPath}`);
-      return this.outputPath;
+      if (looksLikeBookFile(this.outputPath, this.extension)) {
+        logger.success(`Already exists: ${this.outputPath}`);
+        return this.outputPath;
+      }
+      logger.warn(`Ignoring incomplete file: ${this.outputPath}`);
     }
 
     logger.step(this.metadata.title);
@@ -103,9 +112,6 @@ export abstract class BaseDownloader {
     try {
       if (fs.existsSync(this.bookTempDir)) {
         fs.rmSync(this.bookTempDir, { recursive: true, force: true });
-      }
-      if (fs.existsSync(this.options.tempDir) && fs.readdirSync(this.options.tempDir).length === 0) {
-        fs.rmSync(this.options.tempDir, { recursive: true, force: true });
       }
     } catch {
       // Temporary files are optional; never fail a successful download here.

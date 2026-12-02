@@ -127,7 +127,7 @@ export class BookContext {
     return entries;
   }
 
-  /** Picks the best matching format for this volume. */
+  /** Picks the manifest's primary format. Downloadability is checked later. */
   detectFormat(): BookFormat {
     if (this.segments.length > 0) return 'epub';
     if (this.pages.length > 0) return 'pdf';

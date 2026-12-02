@@ -14,6 +14,23 @@ export function bookDirectory(outputRoot: string, title: string, fallback = 'Unt
   return path.join(outputRoot, bookDirectoryName(title, fallback));
 }
 
+/** Quick signature check so an interrupted download is not treated as complete. */
+export function looksLikeBookFile(filePath: string, format: 'pdf' | 'epub'): boolean {
+  try {
+    const header = Buffer.alloc(format === 'pdf' ? 5 : 4);
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      const read = fs.readSync(fd, header, 0, header.length, 0);
+      if (format === 'pdf') return read >= 5 && header.toString('ascii') === '%PDF-';
+      return read >= 4 && header[0] === 0x50 && header[1] === 0x4b && header[2] === 3 && header[3] === 4;
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
+}
+
 /** Writes the raw manifest metadata next to the downloaded book. */
 export function writeMetadataFile(
   directory: string,

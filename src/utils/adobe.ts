@@ -8,33 +8,47 @@ function binaryNames(name: string): string[] {
   return process.platform === 'win32' ? [`${name}.exe`, name] : [name];
 }
 
+function isExecutable(candidate: string): boolean {
+  try {
+    if (!fs.statSync(candidate).isFile()) return false;
+    if (process.platform !== 'win32') fs.accessSync(candidate, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Source checkouts only trust a libgourou folder inside this project. */
+function sourceLibgourouDir(): string | null {
+  try {
+    const root = process.cwd();
+    const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8')) as {
+      name?: string;
+    };
+    return packageJson.name === 'google-play-book-downloader' ? path.join(root, 'bin', 'libgourou') : null;
+  } catch {
+    return null;
+  }
+}
+
 function localLibgourouDirs(): string[] {
-  return [
-    // Compiled binary: bin/playbook -> bin/libgourou
-    path.resolve(path.dirname(process.execPath), 'libgourou'),
-    // Source checkout run from the repo root
-    path.resolve(process.cwd(), 'bin', 'libgourou'),
-    // Run from inside bin/
-    path.resolve(process.cwd(), 'libgourou'),
-  ];
+  const directories = [path.resolve(path.dirname(process.execPath), 'libgourou')];
+  const sourceDir = sourceLibgourouDir();
+  if (sourceDir) directories.push(sourceDir);
+  return directories;
 }
 
 function findBinary(name: string): string | null {
   for (const directory of localLibgourouDirs()) {
     for (const binary of binaryNames(name)) {
       const candidate = path.join(directory, binary);
-      if (fs.existsSync(candidate)) return candidate;
+      if (isExecutable(candidate)) return candidate;
     }
   }
 
   for (const binary of binaryNames(name)) {
     const fromPath = Bun.which(binary);
-    if (fromPath) return fromPath;
-  }
-
-  for (const binary of binaryNames(name)) {
-    const candidate = path.resolve(process.cwd(), 'bin', binary);
-    if (fs.existsSync(candidate)) return candidate;
+    if (fromPath && isExecutable(fromPath)) return fromPath;
   }
 
   return null;
@@ -45,10 +59,15 @@ function existingPath(input: string): string | null {
   return fs.existsSync(expanded) ? expanded : null;
 }
 
+function existingExecutable(input: string): string | null {
+  const expanded = expandHome(input);
+  return isExecutable(expanded) ? expanded : null;
+}
+
 /** Find libgourou's `adept_remove` tool. */
 export function findAdeptRemove(): string | null {
   const configured = process.env.ADEPT_REMOVE_PATH;
-  if (configured) return existingPath(configured);
+  if (configured) return existingExecutable(configured);
 
   return findBinary('adept_remove');
 }
@@ -56,7 +75,7 @@ export function findAdeptRemove(): string | null {
 /** Find libgourou's `adept_activate` tool. */
 export function findAdeptActivate(): string | null {
   const configured = process.env.ADEPT_ACTIVATE_PATH;
-  if (configured) return existingPath(configured);
+  if (configured) return existingExecutable(configured);
 
   return findBinary('adept_activate');
 }
@@ -64,7 +83,7 @@ export function findAdeptActivate(): string | null {
 /** Find libgourou's `acsmdownloader` tool. */
 export function findAcsmDownloader(): string | null {
   const configured = process.env.ACSM_DOWNLOADER_PATH;
-  if (configured) return existingPath(configured);
+  if (configured) return existingExecutable(configured);
 
   return findBinary('acsmdownloader');
 }
@@ -189,6 +208,13 @@ async function runTool(tool: string, args: string[], options: ToolOptions = {}):
     clearTimeout(timer);
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
+    if (proc.exitCode === null) {
+      try {
+        proc.kill();
+      } catch {
+        // The process already exited.
+      }
+    }
   }
 
   if (cancelled) throw new CancelledError();
