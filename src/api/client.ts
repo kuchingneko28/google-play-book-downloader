@@ -24,7 +24,10 @@ const GOOGLE_HOSTS = ['.google.com', '.googleusercontent.com', '.gstatic.com', '
 function isGoogleHost(url: string): boolean {
   try {
     const host = new URL(url).hostname;
-    return host === 'google.com' || GOOGLE_HOSTS.some((suffix) => host.endsWith(suffix));
+    return (
+      host === 'google.com' ||
+      GOOGLE_HOSTS.some((suffix) => host.endsWith(suffix) || host === suffix.slice(1))
+    );
   } catch {
     return false;
   }

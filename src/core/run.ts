@@ -49,16 +49,17 @@ export async function runBook(settings: RunSettings): Promise<RunResult> {
 
   await withSpinner('Fetching book details...', () => book.load());
 
+  if (settings.mode === 'metadata') {
+    const outputDir = saveArtifacts(book, settings.outputDir);
+    const format = book.segments.length > 0 ? 'epub' : 'pdf';
+    return { book, format, outputDir };
+  }
+
   const format = resolveFormat(book, settings.format);
 
   if (settings.mode === 'info') {
     if (!isJson()) printBookInfo(book, format);
     return { book, format };
-  }
-
-  if (settings.mode === 'metadata') {
-    const outputDir = saveArtifacts(book, settings.outputDir);
-    return { book, format, outputDir };
   }
 
   const downloaderOptions: DownloaderOptions = {
