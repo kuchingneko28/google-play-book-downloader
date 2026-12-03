@@ -1,4 +1,14 @@
-import { describeError, intro, isCancelled, isJson, isVerbose, logger, outro, printJson } from '../../ui';
+import {
+  describeError,
+  intro,
+  isCancelled,
+  isJson,
+  isVerbose,
+  logger,
+  outro,
+  printJson,
+  redact,
+} from '../ui';
 
 /**
  * Standard command envelope: title banner, handler, closing line. Any failure
@@ -25,7 +35,11 @@ export async function runCommand(name: string, handler: () => Promise<unknown>):
 
     if (isJson()) {
       printJson({
-        error: { message: details.message, hint: details.hint ?? null, code: details.code ?? null },
+        error: {
+          message: redact(details.message),
+          hint: details.hint ? redact(details.hint) : null,
+          code: details.code ?? null,
+        },
       });
     }
     logger.error(details.message);

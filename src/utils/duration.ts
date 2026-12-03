@@ -1,4 +1,4 @@
-/** Small formatting helpers shared by the UI and diagnostics. */
+/** Human-readable download durations. */
 
 /** `90500` -> `1m 30s`. */
 export function formatDuration(ms: number): string {

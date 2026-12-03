@@ -1,10 +1,10 @@
 import type { CAC } from 'cac';
 import type { BookFormat } from '../../api/types';
 import { getRuntimeOptions } from '../../core/config';
-import { runBook } from '../../core/run';
+import { runBook } from '../../core/run-book';
 import { parseBookId } from '../../utils/book-id';
 import { promptBookId } from '../wizard';
-import { runCommand } from './run';
+import { runCommand } from '../run-command';
 
 export interface InfoResult {
   bookId: string;

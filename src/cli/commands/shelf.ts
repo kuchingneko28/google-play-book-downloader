@@ -4,7 +4,7 @@ import { getRuntimeOptions } from '../../core/config';
 import { getCookieHeader } from '../../utils/cookie';
 import { isInteractive, isJson, logger, printShelfList, promptSelect, withSpinner } from '../../ui';
 import { downloadCommand } from './download';
-import { runCommand } from './run';
+import { runCommand } from '../run-command';
 
 export interface ShelfResult {
   total: number;
@@ -40,9 +40,10 @@ export async function shelfCommand(): Promise<ShelfResult | undefined> {
   const runtime = getRuntimeOptions();
   const cookieHeader = getCookieHeader(runtime.cookies);
 
-  const books = isInteractive()
-    ? await withSpinner('Loading your library...', () => fetchLibrary(cookieHeader), 'Library loaded')
-    : await fetchLibrary(cookieHeader);
+  const books =
+    isInteractive() && !isJson()
+      ? await withSpinner('Loading your library...', () => fetchLibrary(cookieHeader), 'Library loaded')
+      : await fetchLibrary(cookieHeader);
 
   if (books.length === 0) {
     logger.warn('No books found in your library.');

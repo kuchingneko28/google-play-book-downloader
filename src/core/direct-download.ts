@@ -6,9 +6,9 @@ import type { LibraryBook, LibraryDownload } from '../api/library';
 import type { GoogleBookMetadata } from '../api/types';
 import { logger, spinner } from '../ui';
 import { formatBytes } from '../ui/progress';
-import { formatDuration } from '../utils/format';
+import { formatDuration } from '../utils/duration';
 import { bookDirectory, bookDirectoryName, looksLikeBookFile, writeMetadataFile } from './artifacts';
-import { CookieError, DownloaderError } from './errors';
+import { DownloaderError, cookieRejectedError } from './errors';
 
 export interface DirectDownloadOptions {
   book: LibraryBook;
@@ -76,10 +76,7 @@ export async function downloadDirectFile(options: DirectDownloadOptions): Promis
 
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
-        throw new CookieError('Google rejected the cookies while downloading this book.', {
-          code: 'COOKIES_REJECTED',
-          hint: 'Re-export fresh Netscape cookies from a signed-in play.google.com/books session.',
-        });
+        throw cookieRejectedError(response.status, 'downloading this book');
       }
 
       if (response.status === 429) {

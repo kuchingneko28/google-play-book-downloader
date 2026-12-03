@@ -10,12 +10,12 @@ import { downloadAcsmFiles } from '../../core/acsm';
 import { getRuntimeOptions, getRuntimePaths } from '../../core/config';
 import { downloadDirectFile } from '../../core/direct-download';
 import { CookieError, HttpError } from '../../core/errors';
-import { runBook } from '../../core/run';
+import { runBook } from '../../core/run-book';
 import { AppError, isCancelled, isInteractive, logger } from '../../ui';
 import { parseBookId } from '../../utils/book-id';
 import { getCookieHeader } from '../../utils/cookie';
 import { runWizard } from '../wizard';
-import { runCommand } from './run';
+import { runCommand } from '../run-command';
 
 export interface DownloadOptions {
   format?: string;

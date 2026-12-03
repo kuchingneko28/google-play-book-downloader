@@ -1,4 +1,4 @@
-import { HttpError } from '../core/errors';
+import { HttpError, cookieRejectedError } from '../core/errors';
 import { logger } from '../ui';
 import { formatBytes } from '../ui/progress';
 import { imageInfo } from '../utils/image';
@@ -31,6 +31,13 @@ function isGoogleHost(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+function responseError(response: Response, url: string, action = 'loading this book'): Error {
+  if (response.status === 401 || response.status === 403) {
+    return cookieRejectedError(response.status, action);
+  }
+  return new HttpError(response.status, response.statusText, url);
 }
 
 function absoluteUrl(url: string): string {
@@ -87,7 +94,7 @@ export class PlayBooksClient {
 
     const response = await fetchWithRetry(url, { headers: this.headersFor(url) });
     if (!response.ok) {
-      throw new HttpError(response.status, response.statusText, url);
+      throw responseError(response, url);
     }
 
     const html = await response.text();
@@ -102,7 +109,7 @@ export class PlayBooksClient {
 
     const response = await fetchWithRetry(url, { headers: this.headersFor(url) });
     if (!response.ok) {
-      throw new HttpError(response.status, response.statusText, url);
+      throw responseError(response, url);
     }
 
     const manifest = (await response.json()) as GoogleBookManifest;
@@ -135,7 +142,7 @@ export class PlayBooksClient {
         });
 
         if (!response.ok) {
-          lastError = new HttpError(response.status, response.statusText, url.toString());
+          lastError = responseError(response, url.toString(), 'downloading page images');
           continue;
         }
 
@@ -162,7 +169,7 @@ export class PlayBooksClient {
 
     const response = await fetchWithRetry(url.toString(), { headers: this.headersFor(url.toString()) });
     if (!response.ok) {
-      throw new HttpError(response.status, response.statusText, url.toString());
+      throw responseError(response, url.toString());
     }
 
     const payload = await response.text();
@@ -216,7 +223,7 @@ export class PlayBooksClient {
     const cleanUrl = absoluteUrl(url.replace(/&amp;/g, '&'));
     const response = await fetchWithRetry(cleanUrl, { headers: this.headersFor(cleanUrl) });
     if (!response.ok) {
-      throw new HttpError(response.status, response.statusText, cleanUrl);
+      throw responseError(response, cleanUrl, 'downloading book assets');
     }
 
     return {

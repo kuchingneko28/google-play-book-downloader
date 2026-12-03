@@ -152,11 +152,21 @@ interface ToolOptions {
 
 async function runTool(tool: string, args: string[], options: ToolOptions = {}): Promise<void> {
   const timeoutMs = options.timeoutMs ?? 5 * 60_000;
-  const proc = Bun.spawn([tool, ...args], {
-    stdout: 'pipe',
-    stderr: 'pipe',
-    env: toolEnv(tool, options.env),
-  });
+  const proc = (() => {
+    try {
+      return Bun.spawn([tool, ...args], {
+        stdout: 'pipe',
+        stderr: 'pipe',
+        env: toolEnv(tool, options.env),
+      });
+    } catch (error) {
+      throw new AppError(`Could not start ${path.basename(tool)}.`, {
+        code: 'ADEPT_TOOL_START_FAILED',
+        hint: 'Run `playbook doctor` to check the libgourou installation.',
+        cause: error,
+      });
+    }
+  })();
 
   const output: string[] = [];
   let pending = '';

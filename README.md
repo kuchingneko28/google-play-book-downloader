@@ -35,13 +35,14 @@ git clone https://github.com/kuchingneko28/google-play-book-downloader.git
 cd google-play-book-downloader
 bun install
 bun run setup   # optional: build the binary and install libgourou
+# add cookies.txt (see Cookies below)
 bun run start doctor
 bun run start shelf
 ```
 
 ### Release bundle
 
-Download `playbook-linux-x64.zip` or `playbook-windows-x64.zip` from [Releases](https://github.com/kuchingneko28/google-play-book-downloader/releases/latest), then extract and run:
+Download `playbook-linux-x64.zip` or `playbook-windows-x64.zip` from [Releases](https://github.com/kuchingneko28/google-play-book-downloader/releases/latest), extract it, add `cookies.txt` (see Cookies), then run:
 
 ```bash
 # Linux
@@ -83,6 +84,8 @@ export GOOGLE_COOKIES="SID=...; HSID=...; SSID=..."
 Cookies expire. Treat the file like a password; on Linux/macOS use `chmod 600 cookies.txt`.
 
 Cookie-Editor’s Netscape export is supported, including `#HttpOnly_` lines. If `shelf` returns `HTTP 401 Unauthorized`, sign in at `https://play.google.com/books`, open your library, then export fresh cookies. For multiple Google accounts, set `PLAYBOOK_AUTHUSER` to the correct account index.
+
+`playbook doctor` performs a live library check, so expired or rejected cookies are reported as a failure instead of just checking that the file exists.
 
 The examples below use the `playbook` binary. In a source checkout, use `bun run start` instead:
 
@@ -128,7 +131,7 @@ https://play.google.com/books/reader?id=ABC123XYZ
 | `shelf` | Browse your library and pick a book |
 | `info [book-id]` | Show book details and detected format |
 | `metadata [book-id]` | Save metadata and table of contents only |
-| `doctor` | Check cookies, paths, and ACSM setup |
+| `doctor` | Check cookies, account access, libgourou, and paths |
 
 ## Options
 

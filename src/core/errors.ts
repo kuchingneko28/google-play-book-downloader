@@ -59,9 +59,30 @@ export class HttpError extends DownloaderError {
   readonly statusText: string;
 
   constructor(statusCode: number, statusText: string, url?: string) {
-    const urlInfo = url ? ` [${url}]` : '';
+    const urlInfo = url ? ` [${displayUrl(url)}]` : '';
     super(`HTTP request failed with status ${statusCode} ${statusText}${urlInfo}`, { code: 'HTTP_ERROR' });
     this.statusCode = statusCode;
     this.statusText = statusText;
   }
+}
+
+/** Keep signed query parameters out of logs and error messages. */
+function displayUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return url;
+  }
+}
+
+const COOKIE_HINT =
+  'Sign in at https://play.google.com/books, open your library, then export fresh Netscape cookies. If you use multiple Google accounts, set PLAYBOOK_AUTHUSER to the right index.';
+
+/** Shared 401/403 message for Google endpoints that require account cookies. */
+export function cookieRejectedError(status: number, action = 'this request'): CookieError {
+  return new CookieError(`Google rejected the cookies while ${action} (HTTP ${status}).`, {
+    code: 'COOKIES_REJECTED',
+    hint: COOKIE_HINT,
+  });
 }

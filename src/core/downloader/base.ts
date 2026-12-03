@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { NormalizedMetadata } from '../../api/types';
 import { isVerbose, logger } from '../../ui';
 import { formatBytes } from '../../ui/progress';
-import { formatDuration } from '../../utils/format';
+import { formatDuration } from '../../utils/duration';
 import {
   bookDirectory,
   bookDirectoryName,

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { cac } from 'cac';
 import { registerCommands } from './cli/commands';
-import { configureTerminal, isJson, logger, printJson, setQuiet, setVerbose } from './ui';
+import { configureTerminal, isJson, logger, printJson, redact, setQuiet, setVerbose } from './ui';
 import packageJson from '../package.json';
 
 const cli = cac('playbook');
@@ -92,7 +92,7 @@ try {
     if (command) {
       const message = `Unknown command: ${command}`;
       const hint = 'Run `playbook --help` to see available commands.';
-      if (isJson()) printJson({ error: { message, hint } });
+      if (isJson()) printJson({ error: { message, hint, code: 'UNKNOWN_COMMAND' } });
       logger.error(message);
       logger.hint(hint);
       process.exitCode = 1;
@@ -103,7 +103,7 @@ try {
 } catch (err: unknown) {
   // cac throws synchronously for bad usage (unknown option, missing arg).
   const message = err instanceof Error ? err.message : String(err);
-  if (isJson()) printJson({ error: { message, hint: null } });
+  if (isJson()) printJson({ error: { message: redact(message), hint: null, code: 'INVALID_USAGE' } });
   logger.error(message);
   process.exitCode = 1;
 }

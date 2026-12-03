@@ -11,7 +11,7 @@ import { findCookieHook, fulfillAcsm, hasAdobeDrmBackend, removeAdobeDrm } from 
 import { writeNetscapeCookieFile } from '../utils/cookie';
 import { bookDirectory, bookDirectoryName, looksLikeBookFile, writeMetadataFile } from './artifacts';
 import { libraryMetadata } from './direct-download';
-import { CookieError, DownloaderError } from './errors';
+import { DownloaderError, cookieRejectedError } from './errors';
 
 export interface AcsmDownloadOptions {
   book: LibraryBook;
@@ -51,10 +51,7 @@ async function fetchAcsm(download: LibraryDownload, targetPath: string, cookieHe
 
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
-        throw new CookieError('Google rejected the cookies while downloading this ACSM license.', {
-          code: 'COOKIES_REJECTED',
-          hint: 'Re-export fresh Netscape cookies from a signed-in play.google.com/books session.',
-        });
+        throw cookieRejectedError(response.status, 'downloading this ACSM license');
       }
 
       if (response.status === 429) {

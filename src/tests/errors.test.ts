@@ -6,6 +6,7 @@ import {
   FormatUnsupportedError,
   HttpError,
   KeyExtractionError,
+  cookieRejectedError,
 } from '../core/errors';
 
 describe('errors module', () => {
@@ -22,6 +23,13 @@ describe('errors module', () => {
     expect(error).toBeInstanceOf(DownloaderError);
     expect(error.name).toBe('CookieError');
     expect(error.hint).toContain('cookies.txt');
+  });
+
+  it('cookieRejectedError explains how to refresh cookies', () => {
+    const error = cookieRejectedError(401, 'loading your library');
+    expect(error.code).toBe('COOKIES_REJECTED');
+    expect(error.message).toContain('loading your library');
+    expect(error.hint).toContain('play.google.com/books');
   });
 
   it('KeyExtractionError provides standard guidance', () => {

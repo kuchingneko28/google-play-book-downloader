@@ -1,6 +1,6 @@
 import type { CAC } from 'cac';
 import fs from 'node:fs';
-import { hasLibraryAuth } from '../../api/library';
+import { fetchLibrary, hasLibraryAuth } from '../../api/library';
 import {
   findAcsmDownloader,
   findAdeptActivate,
@@ -10,14 +10,14 @@ import {
 } from '../../utils/adobe';
 import { cookieValue, getCookieHeader, resolveCookieSource } from '../../utils/cookie';
 import { getDownloadsDir, getTempDir } from '../../utils/paths';
-import { AppError, isJson, logger, style } from '../../ui';
-import { runCommand } from './run';
+import { AppError, describeError, isInteractive, isJson, logger, style, withSpinner } from '../../ui';
+import { runCommand } from '../run-command';
 
 const log = logger.scope('doctor');
 
 export interface DoctorCheck {
   name: string;
-  status: 'ok' | 'warn' | 'missing';
+  status: 'ok' | 'warn' | 'fail';
   detail: string;
 }
 
@@ -33,7 +33,7 @@ function cookieSummary(label: string): DoctorCheck {
     header = getCookieHeader();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { name: 'Cookies', status: 'missing', detail: `${label}: ${message}` };
+    return { name: 'Cookies', status: 'fail', detail: `${label}: ${message}` };
   }
 
   const hasSapisid =
@@ -62,7 +62,7 @@ function checkCookies(): DoctorCheck {
   }
 
   if (!fs.existsSync(source.value)) {
-    return { name: 'Cookies', status: 'missing', detail: `Missing (${source.value})` };
+    return { name: 'Cookies', status: 'fail', detail: `Missing (${source.value})` };
   }
 
   const summary = cookieSummary(source.value);
@@ -108,18 +108,37 @@ function checkDirectory(name: string, resolve: () => string): DoctorCheck {
     return { name, status: 'ok', detail: directory };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { name, status: 'missing', detail: message };
+    return { name, status: 'fail', detail: message };
   }
 }
 
-function checkLibraryAuth(): DoctorCheck {
+async function checkLibraryAuth(): Promise<DoctorCheck> {
   try {
-    return hasLibraryAuth(getCookieHeader())
-      ? { name: 'Library API', status: 'ok', detail: 'SAPISID cookie present' }
-      : { name: 'Library API', status: 'warn', detail: 'SAPISID missing — shelf may fail' };
+    const header = getCookieHeader();
+    if (!hasLibraryAuth(header)) {
+      return {
+        name: 'Library API',
+        status: 'fail',
+        detail: 'SAPISID missing — re-export fresh cookies',
+      };
+    }
+
+    const books = await fetchLibrary(header, { maxRetries: 0, timeoutMs: 10_000 });
+    return {
+      name: 'Library API',
+      status: 'ok',
+      detail: `${books.length} ${books.length === 1 ? 'book' : 'books'} reachable`,
+    };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return { name: 'Library API', status: 'missing', detail: message };
+    const details = describeError(error);
+    const rejected = details.code === 'COOKIES_REJECTED';
+    return {
+      name: 'Library API',
+      status: rejected ? 'fail' : 'warn',
+      detail: rejected
+        ? 'Cookies rejected — re-export from play.google.com/books'
+        : `Could not verify: ${details.message}`,
+    };
   }
 }
 
@@ -129,9 +148,17 @@ export async function doctorCommand(): Promise<DoctorResult> {
   const acsmDownloader = findAcsmDownloader();
   const adeptDir = findAdeptDir();
 
+  const cookies = checkCookies();
+  const library: DoctorCheck =
+    cookies.status === 'fail'
+      ? { name: 'Library API', status: 'warn', detail: 'Skipped — fix cookies first' }
+      : isInteractive() && !isJson()
+        ? await withSpinner('Checking Google account...', checkLibraryAuth, 'Account check finished')
+        : await checkLibraryAuth();
+
   const checks: DoctorCheck[] = [
-    checkCookies(),
-    checkLibraryAuth(),
+    cookies,
+    library,
     {
       name: 'ACSM fulfill',
       status: acsmDownloader ? 'ok' : 'warn',
@@ -156,10 +183,11 @@ export async function doctorCommand(): Promise<DoctorResult> {
     checkDirectory('Output dir', getDownloadsDir),
     checkDirectory('Temp dir', getTempDir),
     { name: 'Bun', status: 'ok', detail: Bun.version },
+    { name: 'Platform', status: 'ok', detail: `${process.platform}-${process.arch}` },
   ];
 
   if (!isJson()) {
-    logger.step('System');
+    logger.step('Checks');
     for (const check of checks) {
       const color = check.status === 'ok' ? style.green : check.status === 'warn' ? style.yellow : style.red;
       logger.kv(check.name, color(check.detail));
@@ -169,14 +197,14 @@ export async function doctorCommand(): Promise<DoctorResult> {
   log.debug(`platform: ${process.platform}-${process.arch}`);
 
   return {
-    healthy: checks.every((check) => check.status !== 'missing'),
+    healthy: checks.every((check) => check.status !== 'fail'),
     checks,
   };
 }
 
 export function register(cli: CAC): void {
   cli
-    .command('doctor', 'Check cookies, paths, and runtime health')
+    .command('doctor', 'Check cookies, account access, libgourou, and paths')
     .example('playbook doctor')
     .example('playbook doctor --json')
     .action(async () => {
@@ -188,7 +216,7 @@ export function register(cli: CAC): void {
             return result;
           }
           throw new AppError('Doctor found problems.', {
-            hint: 'Fix the items marked Missing above.',
+            hint: 'Fix the failed checks above.',
           });
         }
         return result;

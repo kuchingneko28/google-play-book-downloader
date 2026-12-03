@@ -1,5 +1,5 @@
 import type { BookFormat, RequestedFormat } from './types';
-import { CookieError, HttpError } from '../core/errors';
+import { CookieError, HttpError, cookieRejectedError } from '../core/errors';
 import { logger } from '../ui';
 import { sapiSidHash } from '../utils/cookie';
 import { unescapeHtml } from '../utils/text';
@@ -166,7 +166,17 @@ export function parseLibraryItems(payload: unknown): LibraryBook[] {
   return books;
 }
 
-async function libraryRequest(cookieHeader: string, path: string, body: unknown): Promise<unknown> {
+export interface LibraryRequestOptions {
+  maxRetries?: number;
+  timeoutMs?: number;
+}
+
+async function libraryRequest(
+  cookieHeader: string,
+  path: string,
+  body: unknown,
+  options: LibraryRequestOptions = {},
+): Promise<unknown> {
   const authorization = sapiSidHash(cookieHeader);
   if (!authorization) {
     throw new CookieError('Cookies are missing the SAPISID value needed to read your library.', {
@@ -190,21 +200,12 @@ async function libraryRequest(cookieHeader: string, path: string, body: unknown)
       'user-agent': DEFAULT_USER_AGENT,
     },
     body: JSON.stringify(body),
+    ...options,
   });
 
   if (!response.ok) {
-    if (response.status === 401) {
-      throw new CookieError('Google rejected the cookies (HTTP 401 Unauthorized).', {
-        code: 'COOKIES_REJECTED',
-        hint: 'Sign in at https://play.google.com/books, open your library, then export fresh Netscape cookies. If you use multiple Google accounts, set PLAYBOOK_AUTHUSER to the right index.',
-      });
-    }
-
-    if (response.status === 403) {
-      throw new CookieError('Google denied access to the library API (HTTP 403 Forbidden).', {
-        code: 'LIBRARY_FORBIDDEN',
-        hint: 'Check that the cookies belong to an account with Play Books access, then re-export them from a signed-in library page.',
-      });
+    if (response.status === 401 || response.status === 403) {
+      throw cookieRejectedError(response.status, 'loading your library');
     }
 
     throw new HttpError(response.status, response.statusText, `${LIBRARY_API_HOST}${path}`);
@@ -219,15 +220,16 @@ async function libraryRequest(cookieHeader: string, path: string, body: unknown)
  * The web shelf calls `SyncUserLibrary` with a `SAPISIDHASH` header and a
  * protobuf-JSON body. Filter field 4 (`true`) selects all library documents.
  */
-export async function fetchLibrary(cookieHeader: string): Promise<LibraryBook[]> {
-  const payload = await libraryRequest(cookieHeader, LIBRARY_SYNC_PATH, [
-    null,
-    null,
-    null,
-    null,
-    [400],
-    [null, null, null, true],
-  ]);
+export async function fetchLibrary(
+  cookieHeader: string,
+  options: LibraryRequestOptions = {},
+): Promise<LibraryBook[]> {
+  const payload = await libraryRequest(
+    cookieHeader,
+    LIBRARY_SYNC_PATH,
+    [null, null, null, null, [400], [null, null, null, true]],
+    options,
+  );
 
   const books = parseLibraryItems(payload);
   log.debug(`library: ${books.length} books`);
