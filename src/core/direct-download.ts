@@ -8,7 +8,7 @@ import { logger, spinner } from '../ui';
 import { formatBytes } from '../ui/progress';
 import { formatDuration } from '../utils/format';
 import { bookDirectory, bookDirectoryName, looksLikeBookFile, writeMetadataFile } from './artifacts';
-import { DownloaderError } from './errors';
+import { CookieError, DownloaderError } from './errors';
 
 export interface DirectDownloadOptions {
   book: LibraryBook;
@@ -75,6 +75,20 @@ export async function downloadDirectFile(options: DirectDownloadOptions): Promis
     });
 
     if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw new CookieError('Google rejected the cookies while downloading this book.', {
+          code: 'COOKIES_REJECTED',
+          hint: 'Re-export fresh Netscape cookies from a signed-in play.google.com/books session.',
+        });
+      }
+
+      if (response.status === 429) {
+        throw new DownloaderError('Google is rate-limiting this download (HTTP 429).', {
+          code: 'RATE_LIMITED',
+          hint: 'Wait a few minutes and try again.',
+        });
+      }
+
       throw new DownloaderError(
         `Direct download failed with HTTP ${response.status} ${response.statusText}.`,
         {

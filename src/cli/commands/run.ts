@@ -23,7 +23,11 @@ export async function runCommand(name: string, handler: () => Promise<unknown>):
       return;
     }
 
-    if (isJson()) printJson({ error: { message: details.message, hint: details.hint ?? null } });
+    if (isJson()) {
+      printJson({
+        error: { message: details.message, hint: details.hint ?? null, code: details.code ?? null },
+      });
+    }
     logger.error(details.message);
     if (details.hint) logger.hint(details.hint);
     if (isVerbose() && details.stack) logger.debug(details.stack);

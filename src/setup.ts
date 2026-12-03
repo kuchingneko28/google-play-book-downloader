@@ -95,6 +95,10 @@ async function installLibgourou(): Promise<void> {
     }
 
     fs.mkdirSync(LIBGOUROU_DIR, { recursive: true });
+    if (process.platform === 'win32') {
+      // MSYS libgourou uses <root>/tmp for mkstemp.
+      fs.mkdirSync(path.join(LIBGOUROU_DIR, 'tmp'), { recursive: true });
+    }
     const extracted = findFiles(extractDir);
     const byName = new Map(extracted.map((file) => [path.basename(file), file]));
     let installed = 0;
@@ -140,6 +144,7 @@ async function installLibgourou(): Promise<void> {
     const activate = findAdeptActivate();
     if (activate && !findAdeptDir()) {
       const outputDir = path.join(os.homedir(), '.config', 'adept');
+      fs.mkdirSync(outputDir, { recursive: true });
       log.info('Activate Adobe DRM support once:');
       log.info(`${activate} --anonymous --random-serial --output-dir "${outputDir}"`);
     }

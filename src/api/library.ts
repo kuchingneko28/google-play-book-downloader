@@ -193,6 +193,20 @@ async function libraryRequest(cookieHeader: string, path: string, body: unknown)
   });
 
   if (!response.ok) {
+    if (response.status === 401) {
+      throw new CookieError('Google rejected the cookies (HTTP 401 Unauthorized).', {
+        code: 'COOKIES_REJECTED',
+        hint: 'Sign in at https://play.google.com/books, open your library, then export fresh Netscape cookies. If you use multiple Google accounts, set PLAYBOOK_AUTHUSER to the right index.',
+      });
+    }
+
+    if (response.status === 403) {
+      throw new CookieError('Google denied access to the library API (HTTP 403 Forbidden).', {
+        code: 'LIBRARY_FORBIDDEN',
+        hint: 'Check that the cookies belong to an account with Play Books access, then re-export them from a signed-in library page.',
+      });
+    }
+
     throw new HttpError(response.status, response.statusText, `${LIBRARY_API_HOST}${path}`);
   }
 

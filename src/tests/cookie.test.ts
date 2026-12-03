@@ -48,6 +48,21 @@ describe('cookie utility', () => {
     expect(parseCookieContent('SID=abc12345; HSID=def67890')).toBe('SID=abc12345; HSID=def67890');
   });
 
+  it('keeps HttpOnly cookies from Netscape exports', () => {
+    const data = [
+      '# Netscape HTTP Cookie File',
+      '#HttpOnly_.google.com\tTRUE\t/\tTRUE\t2147483647\tSAPISID\tsecret_sapisid',
+      '.google.com\tTRUE\t/\tTRUE\t2147483647\tSID\tmy_sid_value',
+    ].join('\n');
+
+    expect(parseCookieContent(data)).toBe('SAPISID=secret_sapisid; SID=my_sid_value');
+  });
+
+  it('explains how to fix a JSON cookie export', () => {
+    expect(() => parseCookieContent('[{"name":"SID","value":"x"}]')).toThrow(/JSON/);
+    expect(() => parseCookieContent('[{"name":"SID","value":"x"}]')).toThrow(/Netscape/);
+  });
+
   it('falls back to the GOOGLE_COOKIES environment variable', () => {
     process.env.GOOGLE_COOKIES = 'SID=env_sid_123; SSID=env_ssid_456';
     expect(getCookieHeader()).toBe('SID=env_sid_123; SSID=env_ssid_456');

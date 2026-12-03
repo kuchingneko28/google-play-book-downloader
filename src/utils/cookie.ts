@@ -37,6 +37,13 @@ export function parseCookieContent(content: string): string {
     throw new CookieError('Cookie content is empty.');
   }
 
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    throw new CookieError('Cookie content looks like JSON, not a Netscape cookie file.', {
+      code: 'COOKIE_FORMAT',
+      hint: 'In Cookie-Editor choose Export → Netscape, or paste a raw "SID=...; HSID=..." header.',
+    });
+  }
+
   // Already a standard "key=value; key2=value2" header.
   if (!trimmed.includes('\t') && trimmed.includes('=')) {
     const validPairs = trimmed
@@ -56,10 +63,15 @@ export function parseCookieContent(content: string): string {
   // Otherwise treat it as Netscape's tab-delimited format.
   const cookies = content
     .split(/\r?\n/)
-    .filter((line) => {
+    .flatMap((line) => {
       const trimmedLine = line.trim();
-      return trimmedLine && !trimmedLine.startsWith('#') && trimmedLine.split('\t').length >= 7;
+      if (!trimmedLine) return [];
+      // HttpOnly cookies are exported as `#HttpOnly_.domain.com`; keep them.
+      if (trimmedLine.startsWith('#HttpOnly_')) return [trimmedLine.slice('#HttpOnly_'.length)];
+      if (trimmedLine.startsWith('#')) return [];
+      return [trimmedLine];
     })
+    .filter((line) => line.split('\t').length >= 7)
     .map((line) => {
       const parts = line.split('\t');
       const name = parts[5]?.trim();

@@ -34,6 +34,7 @@ export function isCancelled(error: unknown): error is CancelledError {
 export interface ErrorDetails {
   message: string;
   hint?: string;
+  code?: string;
   stack?: string;
 }
 
@@ -42,6 +43,7 @@ export function describeError(error: unknown): ErrorDetails {
     return {
       message: error.message || error.name,
       hint: error instanceof AppError ? error.hint : undefined,
+      code: (error as { code?: string }).code,
       stack: error.stack,
     };
   }

@@ -8,7 +8,7 @@ import {
   findAdeptRemove,
   findCookieHook,
 } from '../../utils/adobe';
-import { getCookieHeader, resolveCookieSource } from '../../utils/cookie';
+import { cookieValue, getCookieHeader, resolveCookieSource } from '../../utils/cookie';
 import { getDownloadsDir, getTempDir } from '../../utils/paths';
 import { AppError, isJson, logger, style } from '../../ui';
 import { runCommand } from './run';
@@ -26,16 +26,47 @@ export interface DoctorResult {
   checks: DoctorCheck[];
 }
 
+function cookieSummary(label: string): DoctorCheck {
+  let header: string;
+
+  try {
+    header = getCookieHeader();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { name: 'Cookies', status: 'missing', detail: `${label}: ${message}` };
+  }
+
+  const hasSapisid =
+    cookieValue(header, 'SAPISID') ||
+    cookieValue(header, '__Secure-3PAPISID') ||
+    cookieValue(header, '__Secure-1PAPISID');
+  const missing = ['SID', 'SSID'].filter((name) => !cookieValue(header, name));
+  if (!hasSapisid) missing.unshift('SAPISID');
+
+  if (missing.length > 0) {
+    return {
+      name: 'Cookies',
+      status: 'warn',
+      detail: `${label}: missing ${missing.join(', ')} — re-export from play.google.com/books`,
+    };
+  }
+
+  return { name: 'Cookies', status: 'ok', detail: `${label} (${header.split(';').length} cookies)` };
+}
+
 function checkCookies(): DoctorCheck {
   const source = resolveCookieSource();
 
   if (source.kind === 'inline') {
-    return { name: 'Cookies', status: 'ok', detail: 'Inline cookie header (GOOGLE_COOKIES)' };
+    return cookieSummary('Inline cookie header');
   }
 
   if (!fs.existsSync(source.value)) {
     return { name: 'Cookies', status: 'missing', detail: `Missing (${source.value})` };
   }
+
+  const summary = cookieSummary(source.value);
+  if (summary.status !== 'ok') return summary;
 
   if (process.platform !== 'win32') {
     const mode = fs.statSync(source.value).mode & 0o777;
@@ -48,7 +79,7 @@ function checkCookies(): DoctorCheck {
     }
   }
 
-  return { name: 'Cookies', status: 'ok', detail: source.value };
+  return summary;
 }
 
 function checkCookieHook(): DoctorCheck {

@@ -1,6 +1,6 @@
 {
   "name": "google-play-book-downloader",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "description": "A CLI tool to download and decrypt purchased Google Play Books into PDF or EPUB.",
   "type": "module",
   "bin": {

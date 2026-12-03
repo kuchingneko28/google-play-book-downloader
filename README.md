@@ -59,8 +59,9 @@ For ACSM books, activate libgourou once:
 # Linux
 ./libgourou/adept_activate --anonymous --random-serial --output-dir "$HOME/.config/adept"
 
-# Windows
-libgourou\adept_activate.exe --anonymous --random-serial --output-dir "%USERPROFILE%\.config\adept"
+# Windows (PowerShell)
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\adept" | Out-Null
+libgourou\adept_activate.exe --anonymous --random-serial --output-dir "$env:USERPROFILE\.config\adept"
 ```
 
 Older Adobe IDs can also work with `-u <AdobeID>` in place of `--anonymous --random-serial`; see [docs/acsm.md](docs/acsm.md) if activation fails.
@@ -80,6 +81,8 @@ export GOOGLE_COOKIES="SID=...; HSID=...; SSID=..."
 ```
 
 Cookies expire. Treat the file like a password; on Linux/macOS use `chmod 600 cookies.txt`.
+
+Cookie-Editor’s Netscape export is supported, including `#HttpOnly_` lines. If `shelf` returns `HTTP 401 Unauthorized`, sign in at `https://play.google.com/books`, open your library, then export fresh cookies. For multiple Google accounts, set `PLAYBOOK_AUTHUSER` to the correct account index.
 
 The examples below use the `playbook` binary. In a source checkout, use `bun run start` instead:
 

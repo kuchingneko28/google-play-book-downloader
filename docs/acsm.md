@@ -14,8 +14,9 @@ Activate Adobe DRM once. Anonymous activation is the most reliable option:
 # Linux
 ./libgourou/adept_activate --anonymous --random-serial --output-dir "$HOME/.config/adept"
 
-# Windows
-libgourou\adept_activate.exe --anonymous --random-serial --output-dir "%USERPROFILE%\.config\adept"
+# Windows (PowerShell)
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\adept" | Out-Null
+libgourou\adept_activate.exe --anonymous --random-serial --output-dir "$env:USERPROFILE\.config\adept"
 ```
 
 If you have a supported Adobe ID, `-u <AdobeID>` can be used instead of `--anonymous --random-serial`.
@@ -73,6 +74,14 @@ Google limits devices per Adobe identity. Reuse the existing `~/.config/adept`; 
 **`OpenSSL legacy provider not available`**
 
 Bundles before v2.3.2 did not include OpenSSL's legacy provider. Use a current release bundle, or point `OPENSSL_MODULES` at a directory containing `legacy.so` (Linux) / `legacy.dll` (Windows) that matches the bundled OpenSSL version.
+
+**`mkstemp error` on Windows**
+
+Use the v2.3.3+ bundle, which includes `libgourou\tmp`, and create the activation directory first:
+
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\adept" | Out-Null
+```
 
 **HTTP 429**
 

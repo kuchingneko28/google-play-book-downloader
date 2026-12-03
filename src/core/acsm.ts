@@ -11,7 +11,7 @@ import { findCookieHook, fulfillAcsm, hasAdobeDrmBackend, removeAdobeDrm } from 
 import { writeNetscapeCookieFile } from '../utils/cookie';
 import { bookDirectory, bookDirectoryName, looksLikeBookFile, writeMetadataFile } from './artifacts';
 import { libraryMetadata } from './direct-download';
-import { DownloaderError } from './errors';
+import { CookieError, DownloaderError } from './errors';
 
 export interface AcsmDownloadOptions {
   book: LibraryBook;
@@ -50,6 +50,20 @@ async function fetchAcsm(download: LibraryDownload, targetPath: string, cookieHe
     });
 
     if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw new CookieError('Google rejected the cookies while downloading this ACSM license.', {
+          code: 'COOKIES_REJECTED',
+          hint: 'Re-export fresh Netscape cookies from a signed-in play.google.com/books session.',
+        });
+      }
+
+      if (response.status === 429) {
+        throw new DownloaderError('Google is rate-limiting ACSM downloads (HTTP 429).', {
+          code: 'RATE_LIMITED',
+          hint: 'Wait a few minutes and try again.',
+        });
+      }
+
       throw new DownloaderError(`ACSM download failed with HTTP ${response.status} ${response.statusText}.`, {
         hint: 'Your cookies may be expired.',
       });

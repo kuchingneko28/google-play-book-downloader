@@ -197,6 +197,8 @@ jobs:
           test -f /usr/lib/ossl-modules/legacy.dll
           mkdir -p artifact/libgourou/ossl-modules
           cp /usr/lib/ossl-modules/legacy.dll artifact/libgourou/ossl-modules/
+          mkdir -p artifact/libgourou/tmp
+          : > artifact/libgourou/tmp/.keep
           for pass in 1 2 3; do
             for binary in artifact/libgourou/*.exe; do
               [ -f "$binary" ] || continue
@@ -225,6 +227,7 @@ jobs:
           test -f libgourou/acsmdownloader.exe
           test -f libgourou/ca-bundle.crt
           test -f libgourou/ossl-modules/legacy.dll
+          test -d libgourou/tmp
           test -f LICENSE
 
       - name: Upload Windows bundle
