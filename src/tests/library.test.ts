@@ -151,8 +151,16 @@ describe('findAcsmDownloads', () => {
     ],
   };
 
-  it('returns every ACSM license for auto', () => {
-    expect(findAcsmDownloads(book, 'auto').map((download) => download.format)).toEqual(['epub', 'pdf']);
+  it('prefers one ACSM license for auto', () => {
+    expect(findAcsmDownloads(book, 'auto').map((download) => download.format)).toEqual(['epub']);
+  });
+
+  it('falls back to PDF when EPUB is not offered', () => {
+    const pdfOnly: LibraryBook = {
+      ...book,
+      downloads: [{ format: 'pdf', url: 'https://example.com/book.pdf.acsm', isAcsm: true }],
+    };
+    expect(findAcsmDownloads(pdfOnly, 'auto').map((download) => download.format)).toEqual(['pdf']);
   });
 
   it('returns only the requested format', () => {

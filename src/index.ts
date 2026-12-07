@@ -6,7 +6,7 @@ import packageJson from '../package.json';
 
 const cli = cac('playbook');
 
-// `playbook shelf | head` closes stdout early; treat EPIPE as a normal exit.
+// `playbook library | head` closes stdout early; treat EPIPE as a normal exit.
 for (const stream of [process.stdout, process.stderr]) {
   stream.on('error', (error: NodeJS.ErrnoException) => {
     if (error.code === 'EPIPE') process.exit(0);
@@ -22,8 +22,12 @@ cli.option('--non-interactive', 'Disable interactive prompts');
 cli.option('--cookies <path>', 'Cookies file path or raw cookie string');
 cli.option('--output <dir>', 'Directory for downloaded books');
 cli.option('--temp <dir>', 'Directory for temporary files');
+cli.option('--home <dir>', 'Playbook data directory (default: ./.playbook)');
 registerCommands(cli);
+cli.example('playbook setup');
 cli.example('playbook download ABC123XYZ');
+cli.example('playbook decrypt book.epub');
+cli.example('playbook library');
 cli.example('playbook info ABC123XYZ --json');
 cli.example('playbook download ABC123XYZ --format epub --output ~/Books');
 cli.example('playbook doctor');
@@ -39,6 +43,7 @@ interface GlobalOptions {
   cookies?: string;
   output?: string;
   temp?: string;
+  home?: string;
   help?: boolean;
   version?: boolean;
 }
@@ -73,6 +78,8 @@ const outputArg = argvValue('--output');
 if (outputArg) process.env.PLAYBOOK_OUTPUT_DIR = outputArg;
 const tempArg = argvValue('--temp');
 if (tempArg) process.env.PLAYBOOK_TEMP_DIR = tempArg;
+const homeArg = argvValue('--home');
+if (homeArg) process.env.PLAYBOOK_HOME = homeArg;
 
 try {
   const parsed = cli.parse() as ParsedCli;
@@ -86,6 +93,7 @@ try {
   if (typeof parsed.options.cookies === 'string') process.env.PLAYBOOK_COOKIES = parsed.options.cookies;
   if (typeof parsed.options.output === 'string') process.env.PLAYBOOK_OUTPUT_DIR = parsed.options.output;
   if (typeof parsed.options.temp === 'string') process.env.PLAYBOOK_TEMP_DIR = parsed.options.temp;
+  if (typeof parsed.options.home === 'string') process.env.PLAYBOOK_HOME = parsed.options.home;
 
   if (!cli.matchedCommand && !parsed.options.help && !parsed.options.version) {
     const command = parsed.args[0];

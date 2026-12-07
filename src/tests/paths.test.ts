@@ -39,8 +39,8 @@ describe('sanitizeFilename', () => {
 
   it('caps long titles without splitting surrogate pairs', () => {
     const safe = sanitizeFilename('😀'.repeat(200));
-    expect(Buffer.byteLength(safe, 'utf8')).toBeLessThanOrEqual(180);
-    expect(Array.from(safe)).toHaveLength(45);
+    expect(Buffer.byteLength(safe, 'utf8')).toBeLessThanOrEqual(120);
+    expect(Array.from(safe)).toHaveLength(30);
   });
 
   it('prefixes Windows reserved names', () => {

@@ -1,14 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { GoogleBookSegment, GoogleBookSegmentManifest } from '../../api/types';
-import { logger } from '../../ui';
+import { isCancelled, logger } from '../../ui';
 import { formatBytes, spinner } from '../../ui/progress';
 import { concurrentMap, delay } from '../../utils/async';
 import { decryptPage, decryptSegment } from '../../utils/crypto';
 import { imageInfo, upgradeGoogleImageUrl } from '../../utils/image';
 import { slugifyId, unescapeHtml } from '../../utils/text';
+import { displayUrl } from '../../utils/url';
 import type { BookContext } from '../book';
-import { DecryptionError, DownloaderError, FormatUnsupportedError } from '../errors';
+import { CookieError, DecryptionError, DownloaderError, FormatUnsupportedError, HttpError } from '../errors';
 import { metadataLine } from '../metadata';
 import {
   buildEpub,
@@ -29,6 +30,12 @@ const SEGMENT_CACHE_TTL_MS = 10 * 60 * 1000;
 interface SegmentJob {
   id: string;
   segment: GoogleBookSegmentManifest;
+}
+
+function isFatalDownloadError(error: unknown): boolean {
+  if (isCancelled(error)) return true;
+  if (error instanceof CookieError || error instanceof DecryptionError) return true;
+  return error instanceof HttpError && (error.statusCode === 401 || error.statusCode === 403);
 }
 
 export class EpubDownloader extends BaseDownloader {
@@ -159,7 +166,7 @@ export class EpubDownloader extends BaseDownloader {
 
       if (decrypted === null) {
         decrypted = await this.fetchSegmentText(segment, key);
-        fs.writeFileSync(cachePath, decrypted, 'utf-8');
+        fs.writeFileSync(cachePath, decrypted, { encoding: 'utf-8', mode: 0o600 });
       }
 
       let parsed: GoogleBookSegment;
@@ -170,7 +177,7 @@ export class EpubDownloader extends BaseDownloader {
 
         logger.debug(`Cached segment ${segment.label} is invalid; fetching it again`);
         decrypted = await this.fetchSegmentText(segment, key);
-        fs.writeFileSync(cachePath, decrypted, 'utf-8');
+        fs.writeFileSync(cachePath, decrypted, { encoding: 'utf-8', mode: 0o600 });
         parsed = this.parseSegment(decrypted, segment.label);
         source = 'refreshed';
       }
@@ -198,6 +205,7 @@ export class EpubDownloader extends BaseDownloader {
 
       return { id, title: displayTitle, xhtml, css };
     } catch (error) {
+      if (isFatalDownloadError(error)) throw error;
       const message = error instanceof Error ? error.message : String(error);
       logger.error(`Failed to download/decrypt segment ${segment.label}: ${message}`);
       return null;
@@ -264,6 +272,7 @@ export class EpubDownloader extends BaseDownloader {
           )}" class="gb-page-image" alt="" style="position:absolute;left:0;top:0;width:100%;height:100%;z-index:-1;"/>`,
         );
       } catch (error) {
+        if (isFatalDownloadError(error)) throw error;
         const message = error instanceof Error ? error.message : String(error);
         logger.warn(`Failed to embed page ${page.pid}: ${message}`);
       }
@@ -334,8 +343,9 @@ export class EpubDownloader extends BaseDownloader {
         this.images.set(url, { href, data: buffer, mediaType });
         replacements.set(url, href);
       } catch (error) {
+        if (isFatalDownloadError(error)) throw error;
         const message = error instanceof Error ? error.message : String(error);
-        logger.warn(`Could not download image ${url}: ${message}`);
+        logger.warn(`Could not download image ${displayUrl(url)}: ${message}`);
       }
     }
 
@@ -357,6 +367,7 @@ export class EpubDownloader extends BaseDownloader {
       logger.debug(`Cover: ${formatBytes(cover.buffer.length)} (${mediaType})`);
       return { href: `cover.${extension}`, data: cover.buffer, mediaType };
     } catch (error) {
+      if (isFatalDownloadError(error)) throw error;
       const message = error instanceof Error ? error.message : String(error);
       logger.warn(`Could not download cover: ${message}`);
       return undefined;

@@ -2,7 +2,7 @@
 
 A CLI tool to download and decrypt purchased Google Play Books into PDF or EPUB.
 
-`playbook` saves the original publisher file when Google provides one, decrypts Adobe ACSM licenses with libgourou, and can rebuild a book from the reader as a last resort. Built with Bun and TypeScript.
+`playbook` saves the original publisher file when Google provides one, fulfills Adobe ACSM licenses, decrypts Adobe ADEPT EPUB/PDF files with a built-in TypeScript backend, and can rebuild a book from the reader as a last resort. Built with Bun and TypeScript.
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Version](https://img.shields.io/github/package-json/v/kuchingneko28/google-play-book-downloader)
@@ -10,10 +10,11 @@ A CLI tool to download and decrypt purchased Google Play Books into PDF or EPUB.
 
 ## Features
 
-- **Your shelf** — list your library and pick a book interactively.
+- **Your library** — list your books and pick one interactively.
 - **Original files** — save publisher PDF/EPUB files untouched.
-- **ACSM decryption** — fulfill and decrypt Adobe licenses automatically.
-- **Reader fallback** — rebuild a PDF/EPUB from the reader with `--rebuild`.
+- **Built-in ACSM fulfillment** — sign, fulfill, and download Adobe licenses in pure TypeScript.
+- **Built-in ADEPT decrypt** — remove Adobe DRM from EPUB/PDF in pure TypeScript.
+- **Reader fallback** — rebuild a PDF/EPUB from the reader when no download is offered.
 - **High-quality output** — largest page images, original covers, native page sizing.
 - **Scriptable** — `--json`, `--quiet`, `--verbose`, and `--non-interactive`.
 
@@ -21,96 +22,95 @@ A CLI tool to download and decrypt purchased Google Play Books into PDF or EPUB.
 
 - [Bun](https://bun.sh) 1.4 or newer
 - A Google account with the book in your library
-- Optional: `unzip` (Linux) and a C compiler (`cc`/`gcc`) for `bun run setup`
-- Optional: libgourou for ACSM books
+- An Adobe activation (`./.playbook/adept`, created by `playbook setup`)
 
-Release bundles are built for **Linux x64** and **Windows x64**. Source installs work anywhere Bun runs; automatic libgourou installation is supported on Linux and Windows.
+ACSM fulfillment, device activation, and ADEPT decryption are all built in, so downloads do **not** need external Adobe binaries, Adobe Digital Editions, or a C compiler. This project is distributed as source only; no compiled binaries are published.
 
 ## Quick start
 
-### From source
+No build or release binary is needed. Bun runs the TypeScript entry point directly.
 
 ```bash
 git clone https://github.com/kuchingneko28/google-play-book-downloader.git
 cd google-play-book-downloader
 bun install
-bun run setup   # optional: build the binary and install libgourou
-# add cookies.txt (see Cookies below)
-bun run start doctor
-bun run start shelf
+
+# optional: expose the `playbook` command globally
+bun link
+
+bun run start setup    # imports browser cookies and prepares Adobe
+bun run start library
 ```
 
-### Release bundle
+If you linked the package, use `playbook` instead of `bun run start`. `playbook setup` imports Google cookies from Chrome, Edge, or Firefox and creates an anonymous Adobe activation if needed. Everything runs in TypeScript. Cookie import also happens on demand; run `playbook setup` if the Adobe activation is missing.
 
-Download `playbook-linux-x64.zip` or `playbook-windows-x64.zip` from [Releases](https://github.com/kuchingneko28/google-play-book-downloader/releases/latest), extract it, add `cookies.txt` (see Cookies), then run:
+To reuse an existing activation on another machine:
 
 ```bash
-# Linux
-./playbook doctor
-./playbook shelf
+# on the first machine
+playbook activation export activation.zip
 
-# Windows
-playbook.exe doctor
-playbook.exe shelf
+# on the new machine
+playbook activation import activation.zip
 ```
 
-For ACSM books, activate libgourou once:
-
-```bash
-# Linux
-./libgourou/adept_activate --anonymous --random-serial --output-dir "$HOME/.config/adept"
-
-# Windows (PowerShell)
-New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\adept" | Out-Null
-libgourou\adept_activate.exe --anonymous --random-serial --output-dir "$env:USERPROFILE\.config\adept"
-```
-
-Older Adobe IDs can also work with `-u <AdobeID>` in place of `--anonymous --random-serial`; see [docs/acsm.md](docs/acsm.md) if activation fails.
+If the browser import cannot find a signed-in session, run `playbook auth --browser firefox` (or `chrome`, `edge`, `brave`) after signing in at <https://play.google.com/books>. See the troubleshooting section below.
 
 ## Cookies
 
-Export cookies for `play.google.com` in Netscape format—for example with a cookie-export browser extension—and save them as `cookies.txt`, or pass them explicitly:
+The easiest path is browser import:
+
+```bash
+playbook auth
+playbook auth --browser firefox
+playbook auth --browser chrome --profile "Profile 2"
+```
+
+Cookies are saved to `./.playbook` (`playbook doctor` prints the exact path) with `0600` permissions on Linux/macOS. On first run, with no cookie file present, `playbook` imports them automatically. Managed cookies are refreshed from the same browser after 12 hours; tune that with `PLAYBOOK_COOKIE_REFRESH_HOURS`.
+
+You can still use a manual Netscape `cookies.txt` or a raw header:
 
 ```bash
 playbook --cookies ./cookies.txt download <book-id>
-```
-
-You can also pass a raw cookie header:
-
-```bash
 export GOOGLE_COOKIES="SID=...; HSID=...; SSID=..."
 ```
 
-Cookies expire. Treat the file like a password; on Linux/macOS use `chmod 600 cookies.txt`.
-
-Cookie-Editor’s Netscape export is supported, including `#HttpOnly_` lines. If `shelf` returns `HTTP 401 Unauthorized`, sign in at `https://play.google.com/books`, open your library, then export fresh cookies. For multiple Google accounts, set `PLAYBOOK_AUTHUSER` to the correct account index.
+Cookies expire. Treat the file like a password. If `library` returns `HTTP 401 Unauthorized`, sign in at `https://play.google.com/books` and run `playbook auth` again. For multiple Google accounts, set `PLAYBOOK_AUTHUSER` to the correct account index.
 
 `playbook doctor` performs a live library check, so expired or rejected cookies are reported as a failure instead of just checking that the file exists.
 
-The examples below use the `playbook` binary. In a source checkout, use `bun run start` instead:
+The examples below use the `playbook` command. In a checkout without `bun link`, use `bun run start` instead:
 
 ```bash
-bun run start shelf
+bun run start library
 ```
 
 ## Usage
 
 ```bash
-# Interactive shelf
-playbook shelf
+# Interactive library
+playbook library
+playbook library --search "hadi"
 
-# Download a book
+# Prepare cookies and Adobe support on a new machine
+playbook setup
+playbook activation create
+playbook activation export activation.zip
+playbook activation import activation.zip
+
+# Download a book (original file -> ACSM -> reader rebuild, automatically)
 playbook download ABC123XYZ
 playbook download https://play.google.com/books/reader?id=ABC123XYZ
 playbook download ABC123XYZ --format epub
 
+# Decrypt an Adobe ADEPT EPUB/PDF you already have
+playbook decrypt book.epub
+playbook decrypt book.pdf --output ~/Books/book.pdf
+
 # Inspect without downloading
 playbook info ABC123XYZ
 
-# Metadata and table of contents only
-playbook metadata ABC123XYZ
-
-# Rebuild from the reader instead of using an original/ACSM file
+# Force a rebuild from the reader
 playbook download ABC123XYZ --rebuild
 
 # Health check
@@ -127,11 +127,16 @@ https://play.google.com/books/reader?id=ABC123XYZ
 
 | Command | Description |
 | --- | --- |
+| `setup` | Import browser cookies and prepare Adobe support |
+| `auth` | Import and verify Google cookies from a browser |
+| `activation create` | Create a new anonymous Adobe activation |
+| `activation export [file]` | Back up the Adobe activation |
+| `activation import <file>` | Restore an Adobe activation on another machine |
 | `download [book-id]` | Download a purchased book as PDF or EPUB |
-| `shelf` | Browse your library and pick a book |
+| `library` (`shelf`) | Browse your library and pick a book |
+| `decrypt <file>` | Decrypt an Adobe ADEPT EPUB/PDF with the built-in backend |
 | `info [book-id]` | Show book details and detected format |
-| `metadata [book-id]` | Save metadata and table of contents only |
-| `doctor` | Check cookies, account access, libgourou, and paths |
+| `doctor` | Check cookies, Adobe activation, and paths |
 
 ## Options
 
@@ -143,7 +148,8 @@ https://play.google.com/books/reader?id=ABC123XYZ
 | `--non-interactive` | Never show prompts |
 | `--cookies <path>` | Cookies file or raw cookie header |
 | `--output <dir>` | Where books are saved (default: `./downloads`) |
-| `--temp <dir>` | Where temporary files go (default: `./temp`) |
+| `--temp <dir>` | Where temporary files go (default: `<playbook-home>/temp`) |
+| `--home <dir>` | Playbook data directory (default: `./.playbook`) |
 
 Download options:
 
@@ -159,7 +165,7 @@ Download options:
 
 ## Environment
 
-Copy `.env.example` for all options. Cookies are resolved in this order: `--cookies` / `PLAYBOOK_COOKIES` → `GOOGLE_COOKIES` → `GOOGLE_COOKIES_PATH` → `./cookies.txt`.
+Copy `.env.example` for all options. Cookies are resolved in this order: `--cookies` / `PLAYBOOK_COOKIES` → `GOOGLE_COOKIES` → `GOOGLE_COOKIES_PATH` → managed cookies in `./.playbook` → `./cookies.txt`.
 
 | Variable | Description |
 | --- | --- |
@@ -173,8 +179,13 @@ Copy `.env.example` for all options. Cookies are resolved in this order: `--cook
 | `PLAYBOOK_PACE` | Default request delay |
 | `PLAYBOOK_NO_INPUT` | Force non-interactive mode |
 | `PLAYBOOK_AUTHUSER` | Google account index for the library API (default `0`) |
+| `PLAYBOOK_HOME` | Override the project data directory (cookies, temp, activation; default `./.playbook`) |
+| `PLAYBOOK_BROWSER` | Default browser(s) for cookie import, e.g. `chrome` or `brave,firefox` |
+| `PLAYBOOK_COOKIE_REFRESH_HOURS` | Re-import managed cookies after this many hours (default `12`) |
+| `PLAYBOOK_NO_BROWSER_COOKIES` | Set to `1` to disable automatic browser cookie import |
+| `PLAYBOOK_ADEPT_KEY` | Adobe private key path (`.der`/PEM) or base64 key |
 
-Advanced: `PLAYBOOK_LIBRARY_API_HOST` and `PLAYBOOK_LIBRARY_API_KEY` override the private library endpoint, and the `ADEPT_*` variables are listed in [docs/acsm.md](docs/acsm.md#environment-variables).
+Advanced: `PLAYBOOK_LIBRARY_API_HOST` and `PLAYBOOK_LIBRARY_API_KEY` override the private library endpoint (must be an `https://*.google.com` host).
 
 ## Output
 
@@ -182,31 +193,67 @@ Advanced: `PLAYBOOK_LIBRARY_API_HOST` and `PLAYBOOK_LIBRARY_API_KEY` override th
 downloads/
 └── Book Title/
     ├── Book Title.pdf        # or .epub
-    ├── Book Title_metadata.json
-    └── Book Title.pdf.acsm   # only when decryption is unavailable
+    └── Book Title_metadata.json
 ```
 
-Direct publisher files are saved untouched. ACSM books are decrypted when libgourou is available; otherwise only the `.acsm` license is kept. A kept license is not a standalone book: it needs an Adobe Digital Editions installation that can open it (normally the same Adobe activation). Reader-only books need `--rebuild`.
+Direct publisher files are saved untouched. ACSM books are signed, fulfilled, downloaded, and decrypted in-process by the built-in TypeScript backend. If fulfillment fails, reader rebuild is the final fallback.
 
-Release downloads include `SHA256SUMS.txt`; verify with `sha256sum -c SHA256SUMS.txt` after downloading all four archives.
+## ACSM / Adobe activation
 
-## ACSM / libgourou
+ACSM fulfillment, activation, and decryption are built in. An Adobe activation is the only requirement. `playbook setup` creates an anonymous one in TypeScript, or you can import an existing activation with `playbook activation import`.
 
-ACSM decryption is optional. Release bundles and `bun run setup` include libgourou, plus the cookie hook on Linux.
+Activation files live in `./.playbook/adept` by default. To reuse an existing activation, export it on the working machine and import it here. Set `ADEPT_DIR` or `PLAYBOOK_HOME` to use another location.
 
-- Setup and activation: [docs/acsm.md](docs/acsm.md)
-- Troubleshooting and environment variables: [docs/acsm.md#troubleshooting](docs/acsm.md#troubleshooting)
+## Built-in ACSM / ADEPT
+
+The `src/adept` module implements the parts Google Play Books needs:
+
+- **ACSM fulfillment** — signs the Adobe fulfill request, downloads the encrypted book and license token, and attaches the rights.
+- **EPUB** — RSA-unwraps the AES book key from `META-INF/rights.xml`, decrypts the resources listed in `META-INF/encryption.xml`, inflates them, and repacks the EPUB.
+- **PDF** — reads the `EBX_HANDLER`/`ADEPT_LICENSE` object, unwraps the same book key, and RC4-decrypts every PDF object with its object-specific key.
+- **Keys** — reads `<privateLicenseKey>` and the signing PKCS#12 from `<ADEPT_DIR>/activation.xml`, or a `.der`/PEM key via `PLAYBOOK_ADEPT_KEY`.
+
+Use it directly on an existing file:
+
+```bash
+playbook decrypt book.epub
+playbook decrypt book.pdf --key ~/adobe.der
+```
+
+Current PDF limits: only `EBX_HANDLER` version 4 is handled; PDFs with object streams fall back to a reader rebuild.
 
 ## Development
 
 ```bash
 bun test               # unit tests
 bun run check          # typecheck + fmt + tests
-bun run build          # bin/playbook
-bun run build:all      # Linux + Windows binaries in dist/
+bun run start          # run from source
 ```
 
-Tests run offline and never call Google. Release steps are in [RELEASING.md](RELEASING.md).
+Tests run offline and never call Google. Releases are git tags; no compiled binaries are built.
+
+## Troubleshooting
+
+**`E_GOOGLE_DEVICE_LIMIT_REACHED`**
+
+Google limits how many Adobe devices an account can use. Import the activation used by an existing device instead of creating a new one:
+
+```bash
+playbook activation export activation.zip   # working machine
+playbook activation import activation.zip   # new machine
+```
+
+**Activation creation fails**
+
+Adobe's activation service is occasionally unavailable. Try again, or import an activation from another machine. If a partial activation is left behind, run `playbook setup --force`.
+
+**`E_AUTH_FAILED` / wrong activation**
+
+The book belongs to a different Adobe activation. Import the activation that was used to download it, or download the book again.
+
+**PDF falls back to a reader rebuild**
+
+The PDF uses an object-stream layout the built-in PDF backend does not handle yet. The rebuilt book is still readable.
 
 ## Disclaimer
 

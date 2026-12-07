@@ -18,7 +18,9 @@ export const PAGE_ACCEPT_HEADERS = [
 /** Google Books private library API used by the web shelf. */
 export const LIBRARY_API_HOST = (
   process.env.PLAYBOOK_LIBRARY_API_HOST || 'https://playbooks-pa.clients6.google.com'
-).replace(/\/+$/, '');
+)
+  .replace(/^http:\/\//, 'https://')
+  .replace(/\/+$/, '');
 
 export const LIBRARY_API_KEY =
   process.env.PLAYBOOK_LIBRARY_API_KEY || 'AIzaSyCWq1--9JnN9QM7k57Rc_qmt9c0OVy0rME';

@@ -18,7 +18,12 @@ export function redact(input: string): string {
     .replace(/\bPP2\.[A-Za-z0-9_-]+/g, 'PP2.[redacted]')
     .replace(/(--password[= ])\S+/gi, '$1[redacted]')
     .replace(/(?:cookie|set-cookie)\s*:\s*[^\n]+/gi, (match) => `${match.split(':')[0]}: [redacted]`)
-    .replace(/\b(SID|HSID|SSID|APISID|SAPISID|OSID|LSID)=[^;\s]+/g, '$1=[redacted]')
+    .replace(
+      /\b(SID|HSID|SSID|APISID|SAPISID|OSID|LSID|SIDCC|__Secure-[13]PSID|__Secure-[13]PAPISID|__Secure-[13]PSIDCC)=[^;\s]+/g,
+      '$1=[redacted]',
+    )
+    .replace(/(SAPISIDHASH\s+)\S+/gi, '$1[redacted]')
+    .replace(/([?&](?:acsid|ar|sig|signature|token|key)=)[^&\s]+/gi, '$1[redacted]')
     .replace(
       /("(?:password|refresh_token|access_token|attestation_token|device_private_key|cookie)"\s*:\s*")[^"]*"/gi,
       '$1[redacted]"',

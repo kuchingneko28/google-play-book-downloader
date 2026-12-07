@@ -1,6 +1,6 @@
-import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import archiver from 'archiver';
+import { zipSync } from 'fflate';
+import { writeFileAtomic } from '../../utils/fs';
 import { normalizeDate } from '../metadata';
 
 export interface EpubBookMetadata {
@@ -73,7 +73,7 @@ function modifiedTimestamp(): string {
  *   OEBPS/<chapter>.xhtml + <chapter>.css
  *   OEBPS/images/*
  */
-export function buildEpub(
+export async function buildEpub(
   outputPath: string,
   metadata: EpubBookMetadata,
   chapters: EpubChapter[],
@@ -81,18 +81,18 @@ export function buildEpub(
   images: EpubImage[] = [],
 ): Promise<void> {
   if (chapters.length === 0) {
-    return Promise.reject(new Error('Cannot build an EPUB without chapters.'));
+    throw new Error('Cannot build an EPUB without chapters.');
   }
 
   const chapterIds = new Set<string>();
   const reservedIds = new Set(['cover', 'nav']);
   for (const chapter of chapters) {
     if (reservedIds.has(chapter.id)) {
-      return Promise.reject(new Error(`EPUB chapter id is reserved: ${chapter.id}`));
+      throw new Error(`EPUB chapter id is reserved: ${chapter.id}`);
     }
 
     if (chapterIds.has(chapter.id)) {
-      return Promise.reject(new Error(`Duplicate EPUB chapter id: ${chapter.id}`));
+      throw new Error(`Duplicate EPUB chapter id: ${chapter.id}`);
     }
     chapterIds.add(chapter.id);
   }
@@ -255,41 +255,28 @@ export function buildEpub(
   </rootfiles>
 </container>`;
 
-  return new Promise((resolve, reject) => {
-    const output = fs.createWriteStream(outputPath);
-    const archive = archiver('zip', { zlib: { level: 9 } });
+  const encoder = new TextEncoder();
+  const files: Record<string, [Uint8Array, { level: 0 | 6 }]> = {
+    mimetype: [encoder.encode('application/epub+zip'), { level: 0 }],
+    'META-INF/container.xml': [encoder.encode(containerXml), { level: 6 }],
+    'OEBPS/content.opf': [encoder.encode(contentOpf), { level: 6 }],
+    'OEBPS/nav.xhtml': [encoder.encode(navXhtml), { level: 6 }],
+    'OEBPS/toc.ncx': [encoder.encode(tocNcx), { level: 6 }],
+  };
 
-    output.on('close', () => resolve());
-    output.on('error', reject);
-    archive.on('error', reject);
-    archive.on('warning', (error) => {
-      if (error.code === 'ENOENT') return;
-      reject(error);
-    });
+  if (cover) {
+    files['OEBPS/cover.xhtml'] = [encoder.encode(coverXhtml), { level: 6 }];
+    files[`OEBPS/${cover.href}`] = [cover.data, { level: 6 }];
+  }
 
-    archive.pipe(output);
+  for (const chapter of chapters) {
+    files[`OEBPS/${chapter.id}.xhtml`] = [encoder.encode(chapter.xhtml), { level: 6 }];
+    files[`OEBPS/${chapter.id}.css`] = [encoder.encode(chapter.css ?? ''), { level: 6 }];
+  }
 
-    // The mimetype entry must be first and uncompressed.
-    archive.append('application/epub+zip', { name: 'mimetype', store: true });
-    archive.append(containerXml, { name: 'META-INF/container.xml' });
-    archive.append(contentOpf, { name: 'OEBPS/content.opf' });
-    archive.append(navXhtml, { name: 'OEBPS/nav.xhtml' });
-    archive.append(tocNcx, { name: 'OEBPS/toc.ncx' });
+  for (const image of uniqueImages) {
+    files[`OEBPS/${image.href}`] = [image.data, { level: 6 }];
+  }
 
-    if (cover) {
-      archive.append(coverXhtml, { name: 'OEBPS/cover.xhtml' });
-      archive.append(cover.data, { name: `OEBPS/${cover.href}` });
-    }
-
-    for (const chapter of chapters) {
-      archive.append(chapter.xhtml, { name: `OEBPS/${chapter.id}.xhtml` });
-      archive.append(chapter.css ?? '', { name: `OEBPS/${chapter.id}.css` });
-    }
-
-    for (const image of uniqueImages) {
-      archive.append(image.data, { name: `OEBPS/${image.href}` });
-    }
-
-    archive.finalize();
-  });
+  writeFileAtomic(outputPath, zipSync(files, { level: 9 }));
 }

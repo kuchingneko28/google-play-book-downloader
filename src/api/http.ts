@@ -16,7 +16,7 @@ export interface FetchRetryOptions extends RequestInit {
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const DEFAULT_TIMEOUT_MS = 30_000;
 const INITIAL_DELAY_MS = 1000;
-const MAX_DELAY_MS = 10_000;
+const MAX_DELAY_MS = 60_000;
 const log = logger.scope('http');
 
 export async function fetchWithRetry(url: string, options: FetchRetryOptions = {}): Promise<Response> {
@@ -50,13 +50,20 @@ export async function fetchWithRetry(url: string, options: FetchRetryOptions = {
       let waitMs = INITIAL_DELAY_MS * Math.pow(2, attempt);
 
       if (retryAfterHeader) {
-        const seconds = parseInt(retryAfterHeader, 10);
-        if (!Number.isNaN(seconds) && seconds > 0) waitMs = seconds * 1000;
+        const seconds = Number.parseInt(retryAfterHeader, 10);
+        if (Number.isFinite(seconds) && seconds > 0) {
+          waitMs = seconds * 1000;
+        } else {
+          const retryDate = Date.parse(retryAfterHeader);
+          if (Number.isFinite(retryDate)) waitMs = Math.max(0, retryDate - Date.now());
+        }
       }
 
       // Jitter avoids a thundering herd when several downloads retry together.
       const jitter = Math.random() * 200;
-      await delay(Math.min(waitMs + jitter, MAX_DELAY_MS));
+      const finalWait = Math.min(waitMs + jitter, MAX_DELAY_MS);
+      log.debug(`Waiting ${Math.round(finalWait / 1000)}s before retrying`);
+      await delay(finalWait);
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));
       if (attempt === maxRetries) throw lastError;

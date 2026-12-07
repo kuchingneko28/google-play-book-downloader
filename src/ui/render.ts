@@ -10,7 +10,7 @@ function indent(index: number, total: number): string {
   return String(index + 1).padStart(String(total).length) + '.';
 }
 
-export interface ShelfRow {
+export interface LibraryRow {
   title: string;
   author?: string;
   publishedAt?: string;
@@ -18,7 +18,7 @@ export interface ShelfRow {
   download?: string;
 }
 
-export function printShelfList(books: ShelfRow[]): void {
+export function printLibraryList(books: LibraryRow[]): void {
   const lines = books.map((book, index) => {
     const author = book.author ? ` — ${book.author}` : '';
     const year = book.publishedAt?.slice(0, 4);

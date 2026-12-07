@@ -1,7 +1,8 @@
 import type { BookFormat, RequestedFormat } from './types';
-import { CookieError, HttpError, cookieRejectedError } from '../core/errors';
+import { CookieError, DownloaderError, HttpError, cookieRejectedError } from '../core/errors';
 import { logger } from '../ui';
 import { sapiSidHash } from '../utils/cookie';
+import { isSecureGoogleHost } from '../utils/url';
 import { unescapeHtml } from '../utils/text';
 import {
   DEFAULT_USER_AGENT,
@@ -109,11 +110,19 @@ export function findDirectDownload(
   return direct.find((download) => download.format === requested);
 }
 
-/** Pick ACSM license downloads for the requested format. */
+/**
+ * Pick ACSM license downloads for the requested format.
+ *
+ * `auto` picks one preferred format instead of fulfilling every license the
+ * publisher offers; downloading both EPUB and PDF is slow and rarely wanted.
+ */
 export function findAcsmDownloads(book: LibraryBook, requested: RequestedFormat): LibraryDownload[] {
   const acsm = book.downloads.filter((download) => download.isAcsm);
-  if (requested === 'auto') return acsm;
-  return acsm.filter((download) => download.format === requested);
+  if (requested !== 'auto') return acsm.filter((download) => download.format === requested);
+
+  const preferred =
+    acsm.find((download) => download.format === 'epub') ?? acsm.find((download) => download.format === 'pdf');
+  return preferred ? [preferred] : [];
 }
 
 function parsePreview(tag: string): LibraryBook['preview'] {
@@ -171,12 +180,52 @@ export interface LibraryRequestOptions {
   timeoutMs?: number;
 }
 
+/** Page size the web shelf uses; one page is usually the whole library. */
+const LIBRARY_PAGE_SIZE = 400;
+const LIBRARY_MAX_PAGES = 50;
+
+interface LibraryPage {
+  books: LibraryBook[];
+  total?: number;
+  nextToken?: string;
+}
+
+/**
+ * `SyncUserLibrary` returns the books plus a small metadata tail:
+ * `[books, [pageToken], null, [total], [syncToken, null, 1]]`.
+ */
+function parseLibraryPage(payload: unknown): LibraryPage {
+  const fields = asArray(payload);
+  const nextToken = asString(asArray(fields[1])[0]) || undefined;
+
+  let total: number | undefined;
+  for (const field of fields.slice(1)) {
+    if (Array.isArray(field) && field.length === 1 && typeof field[0] === 'number') {
+      total = field[0];
+      break;
+    }
+  }
+
+  return { books: parseLibraryItems(payload), total, nextToken };
+}
+
+function libraryBody(pageSize: number, token?: string): unknown[] {
+  return [null, null, null, null, token ? [pageSize, token] : [pageSize], [null, null, null, true]];
+}
+
 async function libraryRequest(
   cookieHeader: string,
   path: string,
   body: unknown,
   options: LibraryRequestOptions = {},
 ): Promise<unknown> {
+  if (!isSecureGoogleHost(`${LIBRARY_API_HOST}/`)) {
+    throw new DownloaderError('Library API host must be a secure Google host.', {
+      code: 'INSECURE_LIBRARY_HOST',
+      hint: 'Set PLAYBOOK_LIBRARY_API_HOST to an https://*.google.com endpoint.',
+    });
+  }
+
   const authorization = sapiSidHash(cookieHeader);
   if (!authorization) {
     throw new CookieError('Cookies are missing the SAPISID value needed to read your library.', {
@@ -215,23 +264,52 @@ async function libraryRequest(
 }
 
 /**
- * Fetch the user's Play Books library.
+ * Fetch the user's Play Books library, following page tokens until complete.
  *
  * The web shelf calls `SyncUserLibrary` with a `SAPISIDHASH` header and a
  * protobuf-JSON body. Filter field 4 (`true`) selects all library documents.
+ * Passing `[pageSize, pageToken]` in `pagination_options` walks the library;
+ * the response reports the total so we can warn when a page is missing.
  */
 export async function fetchLibrary(
   cookieHeader: string,
   options: LibraryRequestOptions = {},
 ): Promise<LibraryBook[]> {
-  const payload = await libraryRequest(
-    cookieHeader,
-    LIBRARY_SYNC_PATH,
-    [null, null, null, null, [400], [null, null, null, true]],
-    options,
-  );
+  const books: LibraryBook[] = [];
+  const seen = new Set<string>();
+  let token: string | undefined;
+  let total: number | undefined;
 
-  const books = parseLibraryItems(payload);
+  for (let page = 1; page <= LIBRARY_MAX_PAGES; page++) {
+    const payload = await libraryRequest(
+      cookieHeader,
+      LIBRARY_SYNC_PATH,
+      libraryBody(LIBRARY_PAGE_SIZE, token),
+      options,
+    );
+    const parsed = parseLibraryPage(payload);
+    let added = 0;
+
+    for (const book of parsed.books) {
+      if (seen.has(book.id)) continue;
+      seen.add(book.id);
+      books.push(book);
+      added++;
+    }
+
+    if (parsed.total !== undefined) total = parsed.total;
+    log.debug(`library page ${page}: ${parsed.books.length} books (total ${total ?? 'unknown'})`);
+
+    if (!parsed.nextToken || parsed.nextToken === token) break;
+    if (total !== undefined && books.length >= total) break;
+    if (added === 0) break;
+    token = parsed.nextToken;
+  }
+
+  if (total !== undefined && books.length < total) {
+    log.warn(`Library returned ${books.length} of ${total} books; re-run to retry.`);
+  }
+
   log.debug(`library: ${books.length} books`);
   return books;
 }

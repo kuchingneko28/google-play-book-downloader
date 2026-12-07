@@ -13,12 +13,7 @@
     "typecheck": "tsc --noEmit",
     "fmt": "bun fmt src",
     "fmt:check": "bun fmt --check src",
-    "check": "bun run typecheck && bun run fmt:check && bun run test",
-    "setup": "bun src/setup.ts",
-    "build": "bun build src/index.ts --compile --outfile bin/playbook",
-    "build:linux": "bun build src/index.ts --compile --target=bun-linux-x64 --outfile dist/playbook-linux-x64",
-    "build:windows": "bun build src/index.ts --compile --target=bun-windows-x64 --outfile dist/playbook-windows-x64.exe",
-    "build:all": "bun run build:linux && bun run build:windows"
+    "check": "bun run typecheck && bun run fmt:check && bun run test"
   },
   "keywords": [
     "google-play-books",
@@ -44,13 +39,16 @@
   },
   "dependencies": {
     "@clack/prompts": "^1.9.0",
-    "archiver": "^6.0.1",
+    "@steipete/sweet-cookie": "^0.4.6",
+    "@xmldom/xmldom": "^0.9.12",
     "cac": "^7.0.0",
+    "fflate": "^0.8.3",
+    "node-forge": "^1.4.4",
     "pdf-lib": "^1.17.1"
   },
   "devDependencies": {
-    "@types/archiver": "^6.0.2",
     "@types/bun": "latest",
+    "@types/node-forge": "^1.3.14",
     "typescript": "^5.9.3"
   }
 }

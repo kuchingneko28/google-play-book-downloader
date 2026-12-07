@@ -3,10 +3,12 @@ import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import type { GoogleBookPageManifest } from '../../api/types';
 import { logger } from '../../ui';
+import { writeFileAtomic } from '../../utils/fs';
 import { formatBytes, spinner } from '../../ui/progress';
 import { concurrentMap, delay } from '../../utils/async';
 import { decryptPage } from '../../utils/crypto';
 import { imageInfo, pageSizeInPoints } from '../../utils/image';
+import { slugifyId } from '../../utils/text';
 import type { BookContext } from '../book';
 import { DecryptionError, DownloaderError, FormatUnsupportedError } from '../errors';
 import { metadataLine } from '../metadata';
@@ -98,7 +100,8 @@ export class PdfDownloader extends BaseDownloader {
    * decrypted file from the temp directory when available.
    */
   private async downloadAndDecryptPage(src: string, key: Buffer, pid: string): Promise<string> {
-    const cachedName = [...this.cachedFiles].find((file) => file.startsWith(`${pid}.`));
+    const safePid = slugifyId(pid, 'page');
+    const cachedName = [...this.cachedFiles].find((file) => file.startsWith(`${safePid}.`));
     if (cachedName) {
       const cachedPath = path.join(this.bookTempDir, cachedName);
       if (fs.existsSync(cachedPath) && fs.statSync(cachedPath).size > 0) {
@@ -109,11 +112,11 @@ export class PdfDownloader extends BaseDownloader {
 
     const { buffer, mimeType } = await this.book.client.fetchPageImage(src);
     const extension = this.book.client.getResourceExtension(mimeType);
-    const filepath = path.join(this.bookTempDir, `${pid}.${extension}`);
+    const filepath = path.join(this.bookTempDir, `${safePid}.${extension}`);
 
     try {
       const decrypted = decryptPage(buffer, key);
-      fs.writeFileSync(filepath, decrypted);
+      fs.writeFileSync(filepath, decrypted, { mode: 0o600 });
       logger.debug(`Page ${pid}: ${mimeType.split(';')[0]}, ${formatBytes(decrypted.length)}`);
     } catch {
       throw new DecryptionError(
@@ -196,7 +199,7 @@ export class PdfDownloader extends BaseDownloader {
       throw new DownloaderError('None of the downloaded pages could be embedded into the PDF.');
     }
 
-    await Bun.write(this.outputPath, await pdf.save());
+    writeFileAtomic(this.outputPath, await pdf.save());
     progress.stop(`PDF assembled (${embedded} pages)`);
   }
 }

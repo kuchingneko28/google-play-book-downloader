@@ -4,6 +4,7 @@ import type { NormalizedMetadata } from '../../api/types';
 import { isVerbose, logger } from '../../ui';
 import { formatBytes } from '../../ui/progress';
 import { formatDuration } from '../../utils/duration';
+import { slugifyId } from '../../utils/text';
 import {
   bookDirectory,
   bookDirectoryName,
@@ -45,7 +46,7 @@ export abstract class BaseDownloader {
     this.options = options;
     this.extension = extension;
     this.metadata = book.metadata;
-    this.bookTempDir = path.join(options.tempDir, book.bookId);
+    this.bookTempDir = path.join(options.tempDir, slugifyId(book.bookId, 'book'));
 
     const safeTitle = bookDirectoryName(this.metadata.title);
     this.bookOutputDir = bookDirectory(options.outputDir, this.metadata.title);
@@ -55,7 +56,7 @@ export abstract class BaseDownloader {
   async run(): Promise<string> {
     const startedAt = Date.now();
     fs.mkdirSync(this.bookOutputDir, { recursive: true });
-    fs.mkdirSync(this.bookTempDir, { recursive: true });
+    fs.mkdirSync(this.bookTempDir, { recursive: true, mode: 0o700 });
 
     if (fs.existsSync(this.outputPath) && !this.options.overwrite) {
       if (looksLikeBookFile(this.outputPath, this.extension)) {

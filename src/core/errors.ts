@@ -4,6 +4,7 @@
  */
 
 import { AppError, type AppErrorOptions } from '../ui/errors';
+import { displayUrl } from '../utils/url';
 
 export class DownloaderError extends AppError {
   constructor(message: string, options: AppErrorOptions = {}) {
@@ -16,7 +17,7 @@ export class CookieError extends DownloaderError {
   constructor(message: string, options: AppErrorOptions = {}) {
     super(message, {
       code: 'COOKIE_ERROR',
-      hint: 'Export fresh cookies from Google Play Books and update cookies.txt.',
+      hint: 'Run `playbook auth` to import fresh cookies from your browser, or update cookies.txt.',
       ...options,
     });
   }
@@ -28,7 +29,7 @@ export class KeyExtractionError extends DownloaderError {
   ) {
     super(message, {
       code: 'KEY_EXTRACTION_ERROR',
-      hint: 'Make sure cookies.txt belongs to an account that owns this book.',
+      hint: 'Run `playbook auth` with the account that owns this book (cookies.txt also works).',
     });
   }
 }
@@ -66,18 +67,8 @@ export class HttpError extends DownloaderError {
   }
 }
 
-/** Keep signed query parameters out of logs and error messages. */
-function displayUrl(url: string): string {
-  try {
-    const parsed = new URL(url);
-    return `${parsed.origin}${parsed.pathname}`;
-  } catch {
-    return url;
-  }
-}
-
 const COOKIE_HINT =
-  'Sign in at https://play.google.com/books, open your library, then export fresh Netscape cookies. If you use multiple Google accounts, set PLAYBOOK_AUTHUSER to the right index.';
+  'Sign in at https://play.google.com/books, then run `playbook auth` to import fresh cookies from your browser. If you use multiple Google accounts, set PLAYBOOK_AUTHUSER to the right index.';
 
 /** Shared 401/403 message for Google endpoints that require account cookies. */
 export function cookieRejectedError(status: number, action = 'this request'): CookieError {

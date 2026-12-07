@@ -2,8 +2,7 @@ import fs from 'node:fs';
 import { PlayBooksClient } from '../api/client';
 import type { BookFormat, RequestedFormat, RunMode } from '../api/types';
 import { isJson, logger, withSpinner } from '../ui';
-import { getCookieHeader, resolveCookieSource } from '../utils/cookie';
-import { bookDirectory, writeMetadataFile, writeTocFile } from './artifacts';
+import { ensureCookieHeader, resolveCookieSource } from '../utils/cookie';
 import { BookContext } from './book';
 import type { DownloaderOptions } from './downloader/base';
 import { EpubDownloader } from './downloader/epub';
@@ -16,6 +15,8 @@ export interface RunSettings {
   format: RequestedFormat;
   mode: RunMode;
   cookies?: string;
+  /** Already-resolved cookie header, to avoid importing cookies twice. */
+  cookieHeader?: string;
   outputDir: string;
   tempDir: string;
   pace: number;
@@ -28,8 +29,6 @@ export interface RunResult {
   book: BookContext;
   format: BookFormat;
   outputPath?: string;
-  /** Directory written in metadata mode. */
-  outputDir?: string;
 }
 
 /**
@@ -43,17 +42,11 @@ export async function runBook(settings: RunSettings): Promise<RunResult> {
 
   warnAboutCookiePermissions(settings.cookies);
 
-  const cookieHeader = getCookieHeader(settings.cookies);
+  const cookieHeader = settings.cookieHeader ?? (await ensureCookieHeader(settings.cookies));
   const client = new PlayBooksClient({ cookieHeader });
   const book = new BookContext(settings.bookId, client);
 
   await withSpinner('Fetching book details...', () => book.load());
-
-  if (settings.mode === 'metadata') {
-    const outputDir = saveArtifacts(book, settings.outputDir);
-    const format = book.segments.length > 0 ? 'epub' : 'pdf';
-    return { book, format, outputDir };
-  }
 
   const format = resolveFormat(book, settings.format);
 
@@ -108,24 +101,6 @@ export function printBookInfo(book: BookContext, format: BookFormat): void {
   logger.kv('Segments', String(book.segments.length));
   logger.kv('Preview', metadata.preview);
   logger.kv('Detected', format.toUpperCase());
-}
-
-function saveArtifacts(book: BookContext, outputRoot: string): string {
-  const metadata = book.metadata;
-  const directory = bookDirectory(outputRoot, metadata.title);
-  fs.mkdirSync(directory, { recursive: true });
-
-  const metadataPath = writeMetadataFile(directory, metadata.title, book.manifest.metadata);
-  const tocPath = writeTocFile(directory, metadata.title, book.toc);
-
-  logger.success(`Metadata saved: ${metadataPath}`);
-  if (tocPath) {
-    logger.success(`Table of contents saved: ${tocPath}`);
-  } else {
-    logger.warn('No table of contents was found in the reader page.');
-  }
-
-  return directory;
 }
 
 function warnAboutCookiePermissions(cookies?: string): void {

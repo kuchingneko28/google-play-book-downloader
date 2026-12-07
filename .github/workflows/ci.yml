@@ -10,15 +10,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            build: build:linux
-          - os: windows-latest
-            build: build:windows
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -31,5 +27,5 @@ jobs:
       - name: Check
         run: bun run check
 
-      - name: Compile
-        run: bun run ${{ matrix.build }}
+      - name: CLI smoke test
+        run: bun src/index.ts --help

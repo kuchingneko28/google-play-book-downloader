@@ -2,6 +2,7 @@ import { HttpError, cookieRejectedError } from '../core/errors';
 import { logger } from '../ui';
 import { formatBytes } from '../ui/progress';
 import { imageInfo } from '../utils/image';
+import { isSecureGoogleHost } from '../utils/url';
 import type { GoogleBookManifest } from './types';
 import { DEFAULT_USER_AGENT, PAGE_ACCEPT_HEADERS, PLAY_BOOKS_ORIGIN } from './constants';
 import { fetchWithRetry } from './http';
@@ -17,21 +18,6 @@ export interface DownloadedResource {
 }
 
 const log = logger.scope('api');
-
-const GOOGLE_HOSTS = ['.google.com', '.googleusercontent.com', '.gstatic.com', '.googleapis.com'];
-
-/** Only Google hosts may receive the account cookie header. */
-function isGoogleHost(url: string): boolean {
-  try {
-    const host = new URL(url).hostname;
-    return (
-      host === 'google.com' ||
-      GOOGLE_HOSTS.some((suffix) => host.endsWith(suffix) || host === suffix.slice(1))
-    );
-  } catch {
-    return false;
-  }
-}
 
 function responseError(response: Response, url: string, action = 'loading this book'): Error {
   if (response.status === 401 || response.status === 403) {
@@ -82,7 +68,7 @@ export class PlayBooksClient {
     const { cookie, referer, ...rest } = this.headers;
     return {
       ...rest,
-      ...(isGoogleHost(url) ? { cookie, referer } : {}),
+      ...(isSecureGoogleHost(url) ? { cookie, referer } : {}),
       ...extra,
     };
   }

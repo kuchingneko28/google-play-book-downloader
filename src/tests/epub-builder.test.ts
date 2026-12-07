@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { unzipSync } from 'fflate';
 import { buildEpub, escapeXml, type EpubBookMetadata, type EpubChapter } from '../core/epub/builder';
 
 const TEMP_EPUB_PATH = path.join(import.meta.dir, 'temp_test_book.epub');
 
 function readEpubEntry(entry: string): string {
-  const result = Bun.spawnSync(['unzip', '-p', TEMP_EPUB_PATH, entry]);
-  return result.stdout.toString();
+  const archive = unzipSync(new Uint8Array(fs.readFileSync(TEMP_EPUB_PATH)));
+  return new TextDecoder().decode(archive[entry]);
 }
 
 const metadata: EpubBookMetadata = {

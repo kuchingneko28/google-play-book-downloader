@@ -1,14 +1,10 @@
 import type { CAC } from 'cac';
 import fs from 'node:fs';
+import path from 'node:path';
+import { getAdeptDir, loadAdeptActivation } from '../../adept';
 import { fetchLibrary, hasLibraryAuth } from '../../api/library';
-import {
-  findAcsmDownloader,
-  findAdeptActivate,
-  findAdeptDir,
-  findAdeptRemove,
-  findCookieHook,
-} from '../../utils/adobe';
-import { cookieValue, getCookieHeader, resolveCookieSource } from '../../utils/cookie';
+import { cookieValue, ensureCookieHeader, getCookieHeader, resolveCookieSource } from '../../utils/cookie';
+import { ensureDirectory, playbookHome } from '../../utils/home';
 import { getDownloadsDir, getTempDir } from '../../utils/paths';
 import { AppError, describeError, isInteractive, isJson, logger, style, withSpinner } from '../../ui';
 import { runCommand } from '../run-command';
@@ -47,7 +43,7 @@ function cookieSummary(label: string): DoctorCheck {
     return {
       name: 'Cookies',
       status: 'warn',
-      detail: `${label}: missing ${missing.join(', ')} — re-export from play.google.com/books`,
+      detail: `${label}: missing ${missing.join(', ')} — run \`playbook auth\``,
     };
   }
 
@@ -62,7 +58,11 @@ function checkCookies(): DoctorCheck {
   }
 
   if (!fs.existsSync(source.value)) {
-    return { name: 'Cookies', status: 'fail', detail: `Missing (${source.value})` };
+    return {
+      name: 'Cookies',
+      status: 'fail',
+      detail: `Missing (${source.value}) — run \`playbook auth\``,
+    };
   }
 
   const summary = cookieSummary(source.value);
@@ -82,23 +82,44 @@ function checkCookies(): DoctorCheck {
   return summary;
 }
 
-function checkCookieHook(): DoctorCheck {
-  if (process.platform === 'win32') {
+function checkAdobeActivation(): DoctorCheck {
+  try {
+    const activation = loadAdeptActivation();
     return {
-      name: 'Cookie hook',
+      name: 'Adobe activation',
       status: 'ok',
-      detail: 'Not required on Windows (patched libgourou reads ADEPT_COOKIE_FILE)',
+      detail: `${activation.directory} · ${activation.userUUID ?? 'unknown user'}`,
+    };
+  } catch (error) {
+    return {
+      name: 'Adobe activation',
+      status: 'warn',
+      detail: `${error instanceof Error ? error.message : String(error)} — run \`playbook setup\` or \`activation import\``,
     };
   }
+}
 
-  const hook = findCookieHook();
-  return hook
-    ? { name: 'Cookie hook', status: 'ok', detail: hook }
-    : {
-        name: 'Cookie hook',
-        status: 'warn',
-        detail: 'Missing — ACSM fulfillment may hit HTTP 429 (run `bun run setup`)',
-      };
+function checkActivationPermissions(): DoctorCheck | null {
+  if (process.platform === 'win32') return null;
+
+  const directory = getAdeptDir();
+  if (!fs.existsSync(directory)) return null;
+
+  const exposed = ['activation.xml', 'devicesalt'].filter((file) => {
+    const target = path.join(directory, file);
+    try {
+      return fs.existsSync(target) && (fs.statSync(target).mode & 0o077) !== 0;
+    } catch {
+      return false;
+    }
+  });
+
+  return {
+    name: 'Activation perms',
+    status: exposed.length === 0 ? 'ok' : 'warn',
+    detail:
+      exposed.length === 0 ? directory : `${exposed.join(', ')} readable by others — chmod 600 these files`,
+  };
 }
 
 function checkDirectory(name: string, resolve: () => string): DoctorCheck {
@@ -119,7 +140,7 @@ async function checkLibraryAuth(): Promise<DoctorCheck> {
       return {
         name: 'Library API',
         status: 'fail',
-        detail: 'SAPISID missing — re-export fresh cookies',
+        detail: 'SAPISID missing — run `playbook auth`',
       };
     }
 
@@ -135,18 +156,19 @@ async function checkLibraryAuth(): Promise<DoctorCheck> {
     return {
       name: 'Library API',
       status: rejected ? 'fail' : 'warn',
-      detail: rejected
-        ? 'Cookies rejected — re-export from play.google.com/books'
-        : `Could not verify: ${details.message}`,
+      detail: rejected ? 'Cookies rejected — run `playbook auth`' : `Could not verify: ${details.message}`,
     };
   }
 }
 
 export async function doctorCommand(): Promise<DoctorResult> {
-  const adeptRemove = findAdeptRemove();
-  const adeptActivate = findAdeptActivate();
-  const acsmDownloader = findAcsmDownloader();
-  const adeptDir = findAdeptDir();
+  // On a fresh machine this imports browser cookies before the checks run.
+  // Failures are reported by the Cookies check below.
+  try {
+    await ensureCookieHeader();
+  } catch {
+    // checkCookies() produces the user-facing explanation.
+  }
 
   const cookies = checkCookies();
   const library: DoctorCheck =
@@ -156,29 +178,17 @@ export async function doctorCommand(): Promise<DoctorResult> {
         ? await withSpinner('Checking Google account...', checkLibraryAuth, 'Account check finished')
         : await checkLibraryAuth();
 
+  const activationPermissions = checkActivationPermissions();
+
   const checks: DoctorCheck[] = [
     cookies,
     library,
+    checkAdobeActivation(),
+    ...(activationPermissions ? [activationPermissions] : []),
     {
-      name: 'ACSM fulfill',
-      status: acsmDownloader ? 'ok' : 'warn',
-      detail: acsmDownloader ?? 'Missing (run `bun run setup` or set LIBGOUROU_URL)',
-    },
-    {
-      name: 'Adept remove',
-      status: adeptRemove ? 'ok' : 'warn',
-      detail: adeptRemove ?? 'Missing (run `bun run setup` or set LIBGOUROU_URL)',
-    },
-    checkCookieHook(),
-    {
-      name: 'Adept activate',
-      status: adeptActivate ? 'ok' : 'warn',
-      detail: adeptActivate ?? 'Missing (needed only to activate a device)',
-    },
-    {
-      name: 'Adept device',
-      status: adeptDir ? 'ok' : 'warn',
-      detail: adeptDir ?? 'Not activated (run adept_activate)',
+      name: 'Playbook home',
+      status: 'ok',
+      detail: ensureDirectory(playbookHome()),
     },
     checkDirectory('Output dir', getDownloadsDir),
     checkDirectory('Temp dir', getTempDir),
@@ -204,7 +214,7 @@ export async function doctorCommand(): Promise<DoctorResult> {
 
 export function register(cli: CAC): void {
   cli
-    .command('doctor', 'Check cookies, account access, libgourou, and paths')
+    .command('doctor', 'Check cookies, Adobe activation, and paths')
     .example('playbook doctor')
     .example('playbook doctor --json')
     .action(async () => {

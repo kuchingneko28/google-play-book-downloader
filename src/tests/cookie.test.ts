@@ -2,13 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CookieError } from '../core/errors';
-import {
-  cookieValue,
-  getCookieHeader,
-  parseCookieContent,
-  sapiSidHash,
-  writeNetscapeCookieFile,
-} from '../utils/cookie';
+import { cookieValue, getCookieHeader, parseCookieContent, sapiSidHash } from '../utils/cookie';
 
 const TEMP_COOKIE_FILE = path.join(import.meta.dir, 'temp_cookies_test.txt');
 
@@ -84,20 +78,5 @@ describe('cookie utility', () => {
     expect(sapiSidHash('SID=abc; SAPISID=secret')).toMatch(/^SAPISIDHASH \d+_[0-9a-f]{40}$/);
     expect(sapiSidHash('SID=abc; __Secure-3PAPISID=secret')).toMatch(/^SAPISIDHASH \d+_[0-9a-f]{40}$/);
     expect(sapiSidHash('SID=abc')).toBeUndefined();
-  });
-
-  it('writes a domain-scoped Netscape cookie file', () => {
-    const file = writeNetscapeCookieFile('SID=abc; HSID=def=ghi');
-
-    try {
-      const content = fs.readFileSync(file, 'utf-8');
-      expect(content).toContain('.google.com\tTRUE\t/\tTRUE\t0\tSID\tabc');
-      expect(content).toContain('.google.com\tTRUE\t/\tTRUE\t0\tHSID\tdef=ghi');
-      if (process.platform !== 'win32') {
-        expect(fs.statSync(file).mode & 0o777).toBe(0o600);
-      }
-    } finally {
-      fs.rmSync(file, { force: true });
-    }
   });
 });

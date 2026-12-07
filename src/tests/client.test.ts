@@ -27,6 +27,7 @@ describe('PlayBooksClient', () => {
       const client = new PlayBooksClient({ cookieHeader: 'SID=123' });
       await client.fetchResource('https://books.google.com/books/content?id=1');
       await client.fetchResource('https://example.com/image.png');
+      await client.fetchResource('http://books.google.com/books/content?id=1');
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -34,5 +35,7 @@ describe('PlayBooksClient', () => {
     expect(seen[0].cookie).toBe('SID=123');
     expect(seen[1].cookie).toBeUndefined();
     expect(seen[1].referer).toBeUndefined();
+    expect(seen[2].cookie).toBeUndefined();
+    expect(seen[2].referer).toBeUndefined();
   });
 });

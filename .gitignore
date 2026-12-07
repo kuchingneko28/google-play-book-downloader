@@ -9,18 +9,21 @@ node_modules/
 cookies.txt
 cookie-editor-export*.txt
 temp_cookies_test.txt
+playbook-activation*.zip
+activation.zip
 
-# Build
-bin/
-dist/
+# Development
 tsconfig.tsbuildinfo
-temp_gourou/
 
 # Application Data
 downloads/
 temp/
+.playbook/
 *.pdf
 *.epub
+*.acsm
+!src/tests/fixtures/*.epub
+!src/tests/fixtures/*.der
 *_TOC.txt
 *_metadata.json
 *.log
