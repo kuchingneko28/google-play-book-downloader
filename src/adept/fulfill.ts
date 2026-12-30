@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { DOMParser, XMLSerializer, type Document, type Element } from '@xmldom/xmldom';
 import { DEFAULT_USER_AGENT } from '../api/constants';
 import { fetchWithRetry } from '../api/http';
@@ -170,7 +171,7 @@ function buildFulfillRequest(acsm: Document, activation: AdeptActivation): Eleme
   const target = doc.createElementNS(ADEPT_NS, 'adept:targetDevice');
   root.appendChild(target);
   createText(doc, target, 'softwareVersion', activation.softwareVersion ?? '10.0.4');
-  createText(doc, target, 'clientOS', activation.clientOS ?? 'Windows 8');
+  createText(doc, target, 'clientOS', activation.clientOS ?? os.platform());
   createText(doc, target, 'clientLocale', activation.clientLocale ?? 'en');
   createText(doc, target, 'clientVersion', clientVersion(activation.softwareVersion));
   createText(doc, target, 'deviceType', activation.deviceType ?? 'standalone');

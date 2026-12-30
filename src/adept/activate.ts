@@ -13,7 +13,7 @@ import { elementText, parseAdeptXml } from './xml';
 
 const ACTIVATION_SERVICE = 'https://adeactivate.adobe.com/adept';
 const HOBBES_VERSION = '10.0.4';
-const CLIENT_OS = 'Windows 8';
+const CLIENT_OS = os.platform();
 const CLIENT_LOCALE = 'en';
 const CLIENT_VERSION = '3.0.1.91394';
 
